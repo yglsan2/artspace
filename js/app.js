@@ -130,11 +130,13 @@ function onWire(wire) {
       peers.set(m.from, { wire, profile: m.profile });
       wire.send(JSON.stringify({ proto: PROTO, from: profile.id, t: "hello", profile }));
       renderPeers();
+      renderRanks();
     } else if (m.t === "post") {
       addRemotePost(m.post);
     } else if (m.t === "msg") {
       logMsg(m.from, m.text, false);
     }
+    if (window.__artspaceOnMsg) window.__artspaceOnMsg(m);
   });
   wire.on("close", () => {
     for (const [id, p] of peers) if (p.wire === wire) peers.delete(id);
@@ -195,6 +197,8 @@ function esc(s) { return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&am
 async function start() {
   await loadProfile();
   await loadPosts();
+  await loadVotes();
+  renderRanks();
   if (!profile.pseudo) profile.pseudo = "artiste-" + myId;
 
   try {
@@ -212,3 +216,111 @@ async function start() {
   client.on("error", () => setNet(false));
 }
 start();
+
+// ================= L5 — Communauté & modération (style Parano.be / Projet Ivy) =================
+// Rangs en spectre de confiance, poids de vote = rang, cachets = points de vote,
+// sanctions graduées (baffe virtuelle -> file de modération -> exclusion par référents élus).
+
+const RANKS = ["infrarouge","rouge","orange","jaune","vert","bleu","indigo","ultraviolet"];
+const RANK_WEIGHT = [1, 2, 3, 5, 8, 13, 21, 34];       // poids du vote selon le rang (suite de Fibonacci, style "cachets")
+const CACHETS_BY_RANK = [3, 5, 8, 12, 20, 30, 50, 100]; // points de vote disponibles
+const BAFFE_THRESHOLD = -10;   // score de confiance déclenchant la baffe virtuelle
+const BANN_THRESHOLD = -30;    // file de modération (exclusion validée par référents)
+
+function myRank() {
+  const s = myScore();
+  if (s >= 200) return 7; if (s >= 100) return 6; if (s >= 50) return 5;
+  if (s >= 25) return 4; if (s >= 10) return 3; if (s >= 5) return 2;
+  if (s >= 1) return 1; return 0;
+}
+function myScore() {
+  // score local : somme des votes reçus (pondérés) - déjà stockés
+  return (voteStore[profile.id] ? voteStore[profile.id].score : 0);
+}
+function rankOf(id) {
+  const s = (voteStore[id] ? voteStore[id].score : 0);
+  if (s >= 200) return 7; if (s >= 100) return 6; if (s >= 50) return 5;
+  if (s >= 25) return 4; if (s >= 10) return 3; if (s >= 5) return 2;
+  if (s >= 1) return 1; return 0;
+}
+
+// votes : { targetId: { score, voters: {voterId: +w/-w}, flags: n } }
+let voteStore = {};
+async function loadVotes() { voteStore = (await dbGet("votes")) || {}; voteStore[profile.id] = voteStore[profile.id] || { score: 0, voters: {}, flags: 0 }; }
+async function saveVotes() { await dbSet("votes", voteStore); }
+
+function castVote(targetId, delta) {
+  const me = myRank();
+  const w = RANK_WEIGHT[me];
+  const entry = voteStore[targetId] = voteStore[targetId] || { score: 0, voters: {}, flags: 0 };
+  if (entry.voters[profile.id] !== undefined) return "déjà voté";
+  entry.voters[profile.id] = delta * w;
+  entry.score = Object.values(entry.voters).reduce((a, b) => a + b, 0);
+  if (delta < 0) entry.flags++;
+  return null;
+}
+
+function renderRanks() {
+  const ul = document.getElementById("rankList");
+  const sel = document.getElementById("voteTarget");
+  ul.innerHTML = ""; sel.innerHTML = "";
+  const all = new Map();
+  all.set(profile.id, profile);
+  for (const [id, p] of peers) all.set(id, p.profile);
+  for (const [id, p] of all) {
+    const r = id === profile.id ? myRank() : rankOf(id);
+    const v = voteStore[id] || { score: 0, flags: 0 };
+    const li = document.createElement("li");
+    const sanction = v.score <= BAFFE_THRESHOLD ? ' ⚠️ <strong>baffe virtuelle</strong>' : (v.score <= BANN_THRESHOLD ? ' 🚩 file de modération' : '');
+    li.innerHTML = `<span class="rank r${r}">${RANKS[r]}</span> <strong>${esc(p.pseudo || id)}</strong> — confiance ${v.score}${sanction}`;
+    if (v.score <= BAFFE_THRESHOLD) li.classList.add("warn-flag");
+    ul.appendChild(li);
+    if (id !== profile.id) {
+      const o = document.createElement("option");
+      o.value = id; o.textContent = `${p.pseudo || id} (${RANKS[rankOf(id)]})`;
+      sel.appendChild(o);
+    }
+  }
+  renderModQueue();
+}
+
+function renderModQueue() {
+  const ul = document.getElementById("modQueue");
+  const flagged = Object.entries(voteStore).filter(([, v]) => v.score <= BANN_THRESHOLD);
+  if (!flagged.length) { ul.innerHTML = '<li class="empty">Rien en attente.</li>'; return; }
+  ul.innerHTML = "";
+  for (const [id, v] of flagged) {
+    const li = document.createElement("li");
+    li.innerHTML = `🚩 <strong>@${id}</strong> — score ${v.score} (${v.flags} signalements) → exclusion soumise aux référents élus du domaine`;
+    ul.appendChild(li);
+  }
+}
+
+async function vote(delta) {
+  const target = document.getElementById("voteTarget").value;
+  if (!target) return;
+  const err = castVote(target, delta);
+  if (err) { logMsg("", "Tu as déjà voté pour ce profil (" + err + ")."); return; }
+  await saveVotes();
+  renderRanks();
+  broadcast({ t: "vote", target, delta, voter: profile.id, rank: myRank() });
+  logMsg("", (delta > 0 ? "👍 soutien » : "🚩 signalement ") + "@" + target + " (poids " + RANK_WEIGHT[myRank()] + ")");
+}
+document.getElementById("voteUp").onclick = () => vote(1);
+document.getElementById("voteDown").onclick = () => vote(-1);
+
+// réception des votes des pairs (réplication P2P)
+const origOnWireData = onWire;
+// on branche via un écouteur supplémentaire : on monkey-patch le handler 'data' existant
+// (plus simple : on étend le traitement dans onWire via un hook global)
+window.__artspaceOnMsg = (m) => {
+  if (m.t === "vote") {
+    const entry = voteStore[m.target] = voteStore[m.target] || { score: 0, voters: {}, flags: 0 };
+    if (entry.voters[m.voter] === undefined) {
+      entry.voters[m.voter] = m.delta * RANK_WEIGHT[m.rank] || m.delta;
+      entry.score = Object.values(entry.voters).reduce((a, b) => a + b, 0);
+      if (m.delta < 0) entry.flags++;
+      saveVotes().then(renderRanks);
+    }
+  }
+};

@@ -47,6 +47,20 @@
     <ul id="msgLog" class="msg-log"></ul>
   </section>
 
+  <section class="card" id="modCard">
+    <h2>🗳️ Communauté & modération (style Parano.be / Ivy)</h2>
+    <p class="hint">Rangs en spectre : <span class="rank r0">infrarouge</span> → <span class="rank r1">rouge</span> → <span class="rank r2">orange</span> → <span class="rank r3">jaune</span> → <span class="rank r4">vert</span> → <span class="rank r5">bleu</span> → <span class="rank r6">indigo</span> → <span class="rank r7">ultraviolet</span>. Le poids du vote = rang. Les « cachets » sont tes points de vote disponibles.</p>
+    <ul id="rankList" class="peer-list"></ul>
+    <div class="row">
+      <select id="voteTarget"></select>
+      <button id="voteUp">👍 Soutenir</button>
+      <button id="voteDown" class="danger">🚩 Signaler (vote négatif)</button>
+    </div>
+    <p class="hint">Un cumul de signalements pondérés déclenche une <em>baffe virtuelle</em> (avertissement public), puis la file de modération ; l'exclusion n'est prononcée que par les référents élus du domaine. Droit de contestation : oui.</p>
+    <h3>File de modération</h3>
+    <ul id="modQueue" class="peer-list"><li class="empty">Rien en attente.</li></ul>
+  </section>
+
   <section class="card" id="postsCard">
     <h2>Mes créations (local)</h2>
     <input id="postTitle" placeholder="Titre de la création" maxlength="80">

@@ -57,3 +57,10 @@ button:active { transform: scale(0.98); }
   border-top: 1px solid #262b36; display: flex; flex-direction: column; gap: 6px;
 }
 .footer a { color: #4fc3f7; }
+
+/* Modération : rangs en spectre + sanctions */
+.rank { border-radius: 10px; padding: 1px 8px; font-size: 0.72rem; font-weight: 700; color: #06121a; }
+.r0{background:#7f0000;color:#fff}.r1{background:#ff0000}.r2{background:#ff8000}.r3{background:#ffd800}
+.r4{background:#00c800}.r5{background:#0080ff;color:#fff}.r6{background:#4b0082;color:#fff}.r7{background:#9400d3;color:#fff}
+button.danger { background: #e53935; color: #fff; }
+.warn-flag { border-color: #e53935 !important; }
