@@ -217,7 +217,7 @@ async function start() {
 }
 start();
 
-// ================= L5 — Communauté & modération (style Parano.be / Projet Ivy) =================
+// ================= L5 — Communauté & modération =================
 // Rangs en spectre de confiance, poids de vote = rang, cachets = points de vote,
 // sanctions graduées (baffe virtuelle -> file de modération -> exclusion par référents élus).
 
