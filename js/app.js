@@ -760,6 +760,13 @@ function renderCandidatures() {
         if (m.role === "maire" && m.domaine) village.maires[m.domaine] = m.target;
       }
       saveVillage().then(() => { renderVillage(); renderRanks(); });
+    } else if (m.t === "ricContest") {
+      village.contestations = village.contestations || {};
+      const liste = village.contestations[m.target] = village.contestations[m.target] || [];
+      if (!liste.includes(m.voter)) {
+        liste.push(m.voter);
+        saveVillage().then(renderRICs);
+      }
     } else if (m.t === "ric") {
       if (!village.rics[m.ric.id]) {
         village.rics[m.ric.id] = m.ric;
@@ -789,9 +796,19 @@ function renderCandidatures() {
 // cooldown de 30 jours entre deux RIC contre le même Maire (anti-harcèlement).
 
 const RIC_DUREE_MS = 7 * 24 * 3600 * 1000;
-const RIC_QUORUM = 3;
 const RIC_COOLDOWN_MS = 30 * 24 * 3600 * 1000;
+const RIC_CONTEST_PCT = 5;    // % de membres du domaine devant contester le Maire pour ouvrir un RIC
+const RIC_REVOKE_PCT = 20;   // révocation si STRICTEMENT plus de ce % des membres du domaine votent "révoquer"
 
+function membresConnusDuDomaine(dom) {
+  let n = (profile.domaine || "autre") === dom ? 1 : 0;
+  for (const p of peers.values()) if ((p.profile && p.profile.domaine) === dom) n++;
+  return Math.max(1, n);
+}
+function contestationsContre(maireId) {
+  village.contestations = village.contestations || {};
+  return village.contestations[maireId] || [];
+}
 function ricActifContre(targetId) {
   return Object.values(village.rics || {}).find((r) => r.target === targetId && !r.clos && Date.now() < r.endsAt) || null;
 }
@@ -806,7 +823,26 @@ function canConvoquerRIC() {
   if (ricActifContre(maireId)) return false;
   const dernier = dernierRICClos(maireId);
   if (dernier && Date.now() - dernier.closTs < RIC_COOLDOWN_MS) return false;
-  return true;
+  // la demande doit être justifiée : au moins RIC_CONTEST_PCT % du domaine a contesté le Maire
+  const n = membresConnusDuDomaine(profile.domaine || "autre");
+  const minContest = Math.max(1, Math.ceil((RIC_CONTEST_PCT / 100) * n));
+  return contestationsContre(maireId).length >= minContest;
+}
+
+// contestation légère contre le Maire du domaine (compteur + liste des membres demandeurs)
+async function contesterMaire() {
+  const maireId = maireDeMonDomaine();
+  if (!maireId || maireId === profile.id) return;
+  village.contestations = village.contestations || {};
+  const liste = village.contestations[maireId] = village.contestations[maireId] || [];
+  if (!liste.includes(profile.id)) {
+    liste.push(profile.id);
+    await saveVillage();
+    broadcast({ t: "ricContest", target: maireId, voter: profile.id });
+    const n = membresConnusDuDomaine(profile.domaine || "autre");
+    logMsg("", `⚠️ Contestation enregistrée contre le Maire @${maireId} (${liste.length}/${n} membres du domaine, seuil d'ouverture du RIC : ${Math.max(1, Math.ceil((RIC_CONTEST_PCT / 100) * n))}).`);
+    renderRICs();
+  }
 }
 
 function convoquerRIC() {
@@ -819,14 +855,16 @@ function convoquerRIC() {
   const ric = {
     id: crypto.randomUUID(), target: maireId, domaine: profile.domaine || "autre",
     motif, from: profile.id, ts: Date.now(), endsAt: Date.now() + RIC_DUREE_MS,
+    demandeurs: [...contestationsContre(maireId)], // liste des membres justifiant la demande
     votes: {}, clos: false,
   };
   village.rics[ric.id] = ric;
   saveVillage().then(renderRICs);
   broadcast({ t: "ric", ric });
-  logMsg("", `🗳️ RIC convoqué contre le Maire @${maireId} du domaine « ${ric.domaine} » — motif : ${motif}. Vote ouvert 7 jours, quorum ${RIC_QUORUM} votes.`);
+  logMsg("", `🗳️ RIC convoqué contre le Maire @${maireId} du domaine « ${ric.domaine} » — motif : ${motif}, justifié par ${ric.demandeurs.length} membre(s). Vote ouvert 7 jours : révocation si strictement plus de ${RIC_REVOKE_PCT}% des membres du domaine votent « révoquer » (min. 2 votes).`);
 }
 document.getElementById("btnRIC").onclick = convoquerRIC;
+document.getElementById("btnContest").onclick = contesterMaire;
 
 function canVoteRIC(ric) {
   return (profile.domaine || "autre") === ric.domaine && ric.target !== profile.id && !ric.clos && Date.now() < ric.endsAt;
@@ -842,17 +880,28 @@ async function voteRIC(rid, revoquer) {
   await cloturerRICSiTermine(ric);
 }
 
-async function cloturerRICSiTermine(ric) {
+// Décision démocratique : révocation si STRICTEMENT plus de RIC_REVOKE_PCT % des membres
+// connus du domaine ont voté "révoquer" (minimum 2 votes, même dans un tout petit domaine).
+// Une contestation de 20 % du domaine est déjà un signal fort : pas besoin de majorité des votants.
+function ricDecision(ric) {
   const votes = Object.values(ric.votes);
-  const pro = votes.filter(Boolean).length, contre = votes.length - pro;
-  const termine = Date.now() >= ric.endsAt || votes.length >= Object.keys(village.maires).length + 50; // garde-fou
-  const quorumAtteint = votes.length >= RIC_QUORUM;
-  if (!ric.clos && ((termine && quorumAtteint) || (quorumAtteint && pro > contre && votes.length >= RIC_QUORUM))) {
-    ric.clos = true; ric.closTs = Date.now(); ric.resultat = { pro, contre, revoque: quorumAtteint && pro > contre };
+  const total = votes.length;
+  const pro = votes.filter(Boolean).length;
+  const n = membresConnusDuDomaine(ric.domaine);
+  const besoinPro = Math.max(2, Math.floor((RIC_REVOKE_PCT / 100) * n) + 1); // strictement > 20 % de n
+  const revoque = total > 0 && pro >= besoinPro;
+  return { pro, contre: total - pro, total, besoinPro, n, revoque };
+}
+async function cloturerRICSiTermine(ric) {
+  const d = ricDecision(ric);
+  const tousOntVote = d.total >= d.n;
+  const decide = Date.now() >= ric.endsAt || tousOntVote || d.pro >= d.besoinPro; // seuil de révocation atteint
+  if (!ric.clos && decide) {
+    ric.clos = true; ric.closTs = Date.now(); ric.resultat = { pro: d.pro, contre: d.contre, revoque: d.revoque };
     if (ric.resultat.revoque) await revoquerMaire(ric.target, ric);
     await saveVillage();
     broadcast({ t: "ricClos", ric });
-    logMsg("", `🗳️ RIC clos contre @${ric.target} : ${pro} révoquer / ${contre} conserver → ${ric.resultat.revoque ? "MAIRE DESTITUÉ 🚪" : "maire maintenu ✅"}.`);
+    logMsg("", `🗳️ RIC clos contre @${ric.target} : ${d.pro}/${d.total} votants révoquer (${d.pro}/${d.n} du domaine, besoin ${d.besoinPro}) → ${ric.resultat.revoque ? "MAIRE DESTITUÉ 🚪" : "maire maintenu ✅"}.`);
     renderRICs(); renderVillage(); renderRanks();
   }
 }
@@ -871,12 +920,20 @@ function renderRICs() {
   const rics = Object.values(village.rics || {}).sort((a, b) => b.ts - a.ts);
   if (!rics.length) { ul.innerHTML = '<li class="empty">Aucun RIC en cours.</li>'; return; }
   ul.innerHTML = "";
+  const maireId = maireDeMonDomaine();
+  if (maireId && maireId !== profile.id) {
+    const n = membresConnusDuDomaine(profile.domaine || "autre");
+    const seuil = Math.max(1, Math.ceil((RIC_CONTEST_PCT / 100) * n));
+    const nb = contestationsContre(maireId).length;
+    const li0 = document.createElement("li");
+    li0.innerHTML = `⚠️ Contestations contre le Maire @${esc(maireId)} : <strong>${nb}/${n}</strong> membres du domaine (seuil d'ouverture du RIC : ${seuil} = ${RIC_CONTEST_PCT}%).`;
+    ul.appendChild(li0);
+  }
   for (const ric of rics) {
-    const votes = Object.values(ric.votes);
-    const pro = votes.filter(Boolean).length, contre = votes.length - pro;
+    const d = ricDecision(ric);
     const li = document.createElement("li");
     const restant = Math.max(0, Math.round((ric.endsAt - Date.now()) / 3600000));
-    li.innerHTML = `🗳️ RIC contre le Maire <strong>@${esc(ric.target)}</strong> (domaine « ${esc(ric.domaine)} ») — motif : <em>${esc(ric.motif)}</em> — ${pro} 🚪 / ${contre} ✅ — ${ric.clos ? `clos : ${ric.resultat.revoque ? "révoqué" : "maintenu"}` : `ouvert encore ${restant}h (quorum ${RIC_QUORUM})`}`;
+    li.innerHTML = `🗳️ RIC contre le Maire <strong>@${esc(ric.target)}</strong> (domaine « ${esc(ric.domaine)} ») — motif : <em>${esc(ric.motif)}</em> — demandeurs : ${esc((ric.demandeurs || []).join(", "))} — ${d.pro} 🚪 / ${d.contre} ✅ (${d.pro}/${d.n} du domaine, révocation à ${d.besoinPro}+ votes « révoquer », soit strictement > ${RIC_REVOKE_PCT}%) — ${ric.clos ? `clos : ${ric.resultat.revoque ? "RÉVOQUÉ 🚪" : "maintenu ✅"}` : `ouvert encore ${restant}h`}`;
     if (ric.clos) li.classList.add("warn-flag");
     if (canVoteRIC(ric) && ric.votes[profile.id] === undefined) {
       const row = document.createElement("div");
