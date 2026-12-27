@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ArtSpace — réseau artistique P2P</title>
+<link rel="stylesheet" href="css/style.css">
+<link rel="manifest" href="manifest.webmanifest">
+</head>
+<body>
+<header class="topbar">
+  <h1>🎨 ArtSpace</h1>
+  <div class="moi">
+    <span id="myHandle" class="handle">…</span>
+    <span id="netStatus" class="badge">hors ligne</span>
+  </div>
+</header>
+
+<main class="grid-timeblock">
+  <section class="card" id="profilCard">
+    <h2>Mon profil</h2>
+    <input id="pseudo" placeholder="Pseudo d'artiste" maxlength="30">
+    <input id="bio" placeholder="Bio courte" maxlength="140">
+    <select id="domaine">
+      <option value="photo">📷 Photo</option>
+      <option value="dessin">✏️ Dessin</option>
+      <option value="musique">🎵 Musique</option>
+      <option value="video">🎬 Vidéo</option>
+      <option value="autre">✨ Autre</option>
+    </select>
+    <button id="saveProfile">Enregistrer mon profil</button>
+    <p class="hint">Stocké localement (IndexedDB) — rien n'est envoyé sur un serveur.</p>
+  </section>
+
+  <section class="card" id="pairsCard">
+    <h2>Pairs connectés <span id="peerCount" class="badge">0</span></h2>
+    <ul id="peerList" class="peer-list"><li class="empty">Aucun pair pour l'instant — ouvre un autre onglet/appareil.</li></ul>
+  </section>
+
+  <section class="card" id="chatCard">
+    <h2>Message direct (P2P)</h2>
+    <select id="destSelect"></select>
+    <div class="row">
+      <input id="msgInput" placeholder="Écris à ce pair…" maxlength="500">
+      <button id="sendMsg">Envoyer</button>
+    </div>
+    <ul id="msgLog" class="msg-log"></ul>
+  </section>
+
+  <section class="card" id="postsCard">
+    <h2>Mes créations (local)</h2>
+    <input id="postTitle" placeholder="Titre de la création" maxlength="80">
+    <select id="postType">
+      <option value="photo">📷 Photo</option>
+      <option value="dessin">✏️ Dessin</option>
+      <option value="musique">🎵 Musique</option>
+      <option value="video">🎬 Vidéo</option>
+      <option value="texte">📝 Texte</option>
+    </select>
+    <textarea id="postDesc" placeholder="Description…" maxlength="500"></textarea>
+    <input type="file" id="postFile" accept="image/*,audio/*,video/*">
+    <button id="addPost">Publier (local + répliqué aux pairs)</button>
+    <ul id="postList" class="post-list"></ul>
+  </section>
+</main>
+
+<footer class="footer">
+  <a href="charte.html">📜 Charte d'utilisation</a> — propos sexistes, racistes, homophobes, misogynes ou haineux strictement interdits.
+  <span class="hint">Hybride : données locales + sync pair-à-pair. Aucun serveur central requis.</span>
+</footer>
+
+<script src="js/webtorrent.min.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

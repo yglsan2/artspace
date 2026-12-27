@@ -1,0 +1,9 @@
+{
+  "name": "ArtSpace — réseau artistique P2P",
+  "short_name": "ArtSpace",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#0f1115",
+  "theme_color": "#171a21",
+  "icons": []
+}
