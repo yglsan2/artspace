@@ -85,6 +85,18 @@
     <div id="quizBox"></div>
     <h3>Candidatures en cours</h3>
     <ul id="candList" class="peer-list"><li class="empty">Aucune candidature.</li></ul>
+    <h3>🗳️ Référendum révocatoire (RIC)</h3>
+    <p class="hint">Un membre du domaine peut convoquer un RIC contre son Maire (motif obligatoire). Les membres du domaine votent ; à quorum (3 votes) et majorité « révoquer », le Maire est destitué. Droit de contestation : voter « conserver ». Un RIC par Maire, cooldown de 30 jours.</p>
+    <div class="row">
+      <select id="ricMotif">
+        <option value="insultes, injures, agressions">insultes, injures, agressions</option>
+        <option value="négligence — communauté laissée de côté">négligence — communauté laissée de côté</option>
+        <option value="abus de pouvoir">abus de pouvoir</option>
+        <option value="autre">autre motif</option>
+      </select>
+      <button id="btnRIC" class="danger">Convoquer un RIC</button>
+    </div>
+    <ul id="ricList" class="peer-list"><li class="empty">Aucun RIC en cours.</li></ul>
   </section>
 
   <section class="card" id="postsCard">

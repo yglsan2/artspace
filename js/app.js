@@ -249,6 +249,7 @@ async function start() {
   renderRanks();
   renderVillage();
   renderCandidatures();
+  renderRICs();
   if (!profile.pseudo) profile.pseudo = "artiste-" + myId;
 
   try {
@@ -535,14 +536,17 @@ const QUIZ = [
     opts: ["Le Maire et les Adjoints du domaine, à la majorité", "Le premier venu", "Un tirage au sort automatique"], ok: 0 },
   { q: "Pour être élu Maire, il faut…",
     opts: ["Justifier d'un temps de présence suffisant (sauf tout premiers membres du village)", "Payer une cotisation", "Connaître personnellement le fondateur"], ok: 0 },
+  { q: "À quoi sert un RIC (référendum révocatoire) ?",
+    opts: ["À révoquer un Maire élu à l'initiative des membres de son domaine, avec motif et quorum", "À changer de pseudo", "À supprimer définitivement le site"], ok: 0 },
 ];
 
-let village = { roles: {}, candidatures: {}, maires: {} }; // maires: domaine -> id du maire élu
+let village = { roles: {}, candidatures: {}, maires: {}, rics: {} }; // maires: domaine -> id ; rics: référendums révocatoires
 async function loadVillage() {
-  village = (await dbGet("village")) || { roles: {}, candidatures: {}, maires: {} };
+  village = (await dbGet("village")) || { roles: {}, candidatures: {}, maires: {}, rics: {} };
   village.roles = village.roles || {};
   village.candidatures = village.candidatures || {};
   village.maires = village.maires || {};
+  village.rics = village.rics || {};
 }
 async function saveVillage() { await dbSet("village", village); }
 
@@ -756,6 +760,135 @@ function renderCandidatures() {
         if (m.role === "maire" && m.domaine) village.maires[m.domaine] = m.target;
       }
       saveVillage().then(() => { renderVillage(); renderRanks(); });
+    } else if (m.t === "ric") {
+      if (!village.rics[m.ric.id]) {
+        village.rics[m.ric.id] = m.ric;
+        saveVillage().then(renderRICs);
+      }
+    } else if (m.t === "ricVote") {
+      const ric = village.rics[m.rid];
+      if (ric && ric.votes[m.voter] === undefined && canVoteRIC(ric)) {
+        ric.votes[m.voter] = m.revoquer;
+        saveVillage().then(async () => { renderRICs(); await cloturerRICSiTermine(ric); });
+      }
+    } else if (m.t === "ricClos") {
+      const ric = village.rics[m.ric.id];
+      if (!ric || !ric.clos) {
+        village.rics[m.ric.id] = m.ric;
+        saveVillage().then(() => { renderRICs(); renderVillage(); renderRanks(); });
+      }
     }
   };
 })();
+
+// ================= L7 — RIC : référendum révocatoire contre un Maire =================
+// N'importe quel membre d'un domaine (ayant interagi avec lui) peut convoquer un RIC
+// contre le Maire de son domaine, avec motif obligatoire. Les membres du domaine votent
+// « révoquer » ou « conserver » (droit de contestation). À quorum atteint (3 votes) et
+// majorité pour la révocation, le Maire est destitué. Un seul RIC actif par Maire,
+// cooldown de 30 jours entre deux RIC contre le même Maire (anti-harcèlement).
+
+const RIC_DUREE_MS = 7 * 24 * 3600 * 1000;
+const RIC_QUORUM = 3;
+const RIC_COOLDOWN_MS = 30 * 24 * 3600 * 1000;
+
+function ricActifContre(targetId) {
+  return Object.values(village.rics || {}).find((r) => r.target === targetId && !r.clos && Date.now() < r.endsAt) || null;
+}
+function dernierRICClos(targetId) {
+  return Object.values(village.rics || {}).filter((r) => r.target === targetId && r.clos).sort((a, b) => b.closTs - a.closTs)[0] || null;
+}
+function maireDeMonDomaine() { return village.maires[profile.domaine || "autre"] || null; }
+function canConvoquerRIC() {
+  const maireId = maireDeMonDomaine();
+  if (!maireId || maireId === profile.id) return false;
+  if (!interactions.has(maireId)) return false; // il faut avoir réellement interagi avec le Maire
+  if (ricActifContre(maireId)) return false;
+  const dernier = dernierRICClos(maireId);
+  if (dernier && Date.now() - dernier.closTs < RIC_COOLDOWN_MS) return false;
+  return true;
+}
+
+function convoquerRIC() {
+  const maireId = maireDeMonDomaine();
+  const motif = document.getElementById("ricMotif").value;
+  if (!canConvoquerRIC()) {
+    logMsg("", "RIC impossible : pas de Maire élu dans ton domaine, interaction requise, RIC déjà en cours ou cooldown de 30 jours actif.");
+    return;
+  }
+  const ric = {
+    id: crypto.randomUUID(), target: maireId, domaine: profile.domaine || "autre",
+    motif, from: profile.id, ts: Date.now(), endsAt: Date.now() + RIC_DUREE_MS,
+    votes: {}, clos: false,
+  };
+  village.rics[ric.id] = ric;
+  saveVillage().then(renderRICs);
+  broadcast({ t: "ric", ric });
+  logMsg("", `🗳️ RIC convoqué contre le Maire @${maireId} du domaine « ${ric.domaine} » — motif : ${motif}. Vote ouvert 7 jours, quorum ${RIC_QUORUM} votes.`);
+}
+document.getElementById("btnRIC").onclick = convoquerRIC;
+
+function canVoteRIC(ric) {
+  return (profile.domaine || "autre") === ric.domaine && ric.target !== profile.id && !ric.clos && Date.now() < ric.endsAt;
+}
+
+async function voteRIC(rid, revoquer) {
+  const ric = village.rics[rid];
+  if (!ric || !canVoteRIC(ric) || ric.votes[profile.id] !== undefined) return;
+  ric.votes[profile.id] = revoquer;
+  await saveVillage();
+  broadcast({ t: "ricVote", rid, revoquer, voter: profile.id });
+  renderRICs();
+  await cloturerRICSiTermine(ric);
+}
+
+async function cloturerRICSiTermine(ric) {
+  const votes = Object.values(ric.votes);
+  const pro = votes.filter(Boolean).length, contre = votes.length - pro;
+  const termine = Date.now() >= ric.endsAt || votes.length >= Object.keys(village.maires).length + 50; // garde-fou
+  const quorumAtteint = votes.length >= RIC_QUORUM;
+  if (!ric.clos && ((termine && quorumAtteint) || (quorumAtteint && pro > contre && votes.length >= RIC_QUORUM))) {
+    ric.clos = true; ric.closTs = Date.now(); ric.resultat = { pro, contre, revoque: quorumAtteint && pro > contre };
+    if (ric.resultat.revoque) await revoquerMaire(ric.target, ric);
+    await saveVillage();
+    broadcast({ t: "ricClos", ric });
+    logMsg("", `🗳️ RIC clos contre @${ric.target} : ${pro} révoquer / ${contre} conserver → ${ric.resultat.revoque ? "MAIRE DESTITUÉ 🚪" : "maire maintenu ✅"}.`);
+    renderRICs(); renderVillage(); renderRanks();
+  }
+}
+
+async function revoquerMaire(targetId, ric) {
+  delete village.roles[targetId];
+  if (village.maires[ric.domaine] === targetId) delete village.maires[ric.domaine];
+  await saveVillage();
+  broadcast({ t: "role", target: targetId, role: "habitant", specialite: null });
+  logMsg("", `🚪 @${targetId} est révoqué de son mandat de Maire du domaine « ${ric.domaine} » (motif : ${ric.motif}). Droit de contestation : nouveau RIC possible après 30 jours, candidature à un nouveau mandat ouverte.`);
+}
+
+function renderRICs() {
+  const ul = document.getElementById("ricList");
+  if (!ul) return;
+  const rics = Object.values(village.rics || {}).sort((a, b) => b.ts - a.ts);
+  if (!rics.length) { ul.innerHTML = '<li class="empty">Aucun RIC en cours.</li>'; return; }
+  ul.innerHTML = "";
+  for (const ric of rics) {
+    const votes = Object.values(ric.votes);
+    const pro = votes.filter(Boolean).length, contre = votes.length - pro;
+    const li = document.createElement("li");
+    const restant = Math.max(0, Math.round((ric.endsAt - Date.now()) / 3600000));
+    li.innerHTML = `🗳️ RIC contre le Maire <strong>@${esc(ric.target)}</strong> (domaine « ${esc(ric.domaine)} ») — motif : <em>${esc(ric.motif)}</em> — ${pro} 🚪 / ${contre} ✅ — ${ric.clos ? `clos : ${ric.resultat.revoque ? "révoqué" : "maintenu"}` : `ouvert encore ${restant}h (quorum ${RIC_QUORUM})`}`;
+    if (ric.clos) li.classList.add("warn-flag");
+    if (canVoteRIC(ric) && ric.votes[profile.id] === undefined) {
+      const row = document.createElement("div");
+      row.className = "row";
+      const bR = document.createElement("button"); bR.textContent = "🚪 Révoquer"; bR.className = "danger";
+      const bK = document.createElement("button"); bK.textContent = "✅ Conserver";
+      bR.onclick = () => voteRIC(ric.id, true);
+      bK.onclick = () => voteRIC(ric.id, false);
+      row.appendChild(bR); row.appendChild(bK);
+      li.appendChild(row);
+    }
+    ul.appendChild(li);
+  }
+}
+setInterval(() => { for (const ric of Object.values(village.rics || {})) if (!ric.clos) cloturerRICSiTermine(ric); }, 30000);
