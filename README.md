@@ -1,27 +1,33 @@
-# 🎨 ArtSpace — réseau social artistique hybride P2P
+# 🎨 ArtSpace
 
-Myspace-like moderne pour artistes (photos, dessins, musiques, vidéos), **sans serveur central payant** :
-front statique (GitHub Pages gratuit) + données local-first (IndexedDB) + sync pair-à-pair (WebTorrent/WebRTC, trackers publics gratuits). Django/DRF prévu en couche serveur optionnelle plus tard (même API).
+**Le réseau social des artistes, sans serveur, sans algorithme, sans pub.**
 
-## Architecture en couches
+Tu es photographe, dessinateur, musicien, vidéaste ? ArtSpace est ton Myspace moderne :
+un profil vivant, tes créations publiées en un clic, des échanges directs avec ta communauté —
+et un système de réputation communautaire qui met en avant les vrais talents et écarte les profils toxiques.
 
-| Couche | Contenu | Statut |
-|---|---|---|
-| L1 Réseau P2P | découverte (lobby infoHash fixe) + connexions WebRTC + échange JSON | ✅ `js/app.js` |
-| L2 Identité/profil | profil local IndexedDB, handle @xxxx | ✅ |
-| L3 Créations | posts médias (local + répliqués aux pairs) | ✅ |
-| L4 Messagerie | messages directs P2P | ✅ |
-| L5 Communauté | votes/avis, rangs de confiance, signalements, file de modération | 🔲 |
-| L6 Charte/modération | charte.html + bannissements validés par référents | 🟡 charte écrite |
-| L7 Serveur optionnel | Django + DRF, même API, médias lourds | 🔲 plus tard |
+✨ **Zéro euro de serveur** : tes données restent sur ton appareil, la synchro se fait **directement entre les membres** (pair-à-pair). Le site tient sur un hébergement statique gratuit.
 
-## Code libre réutilisé
-- **WebTorrent 1.9.7** (MIT) — `js/webtorrent.min.js` (P2P WebRTC + DHT)
-- Trackers publics gratuits (openwebtorrent, btorrent, opentrackr)
+📱 **Mobile first** : pensé pour le téléphone, installable comme une appli (PWA).
 
-## Lancer en local
-Ouvrir `index.html` dans 2 onglets (ou 2 appareils) → les pairs se voient dans « Pairs connectés ».
-Hébergement gratuit : GitHub Pages (repo public).
+## Ce que tu peux faire
 
-## Présentation
-Grille « time block » responsive mobile-first (`css/style.css`), PWA (`manifest.webmanifest`).
+- 🎭 **Créer ton profil d'artiste** (pseudo, bio, domaine) — local, à toi
+- 🖼️ **Publier tes créations** : photos, dessins, musiques, vidéos, textes — répliquées à ta communauté
+- 💬 **Discuter en direct** avec les autres artistes, sans intermédiaire
+- 🗳️ **Voter et être voté** : rangs de confiance en spectre (infrarouge → ultraviolet), sanctions graduées contre les profils abusifs, modération communautaire transparente
+- 📜 **Une charte claire** : sexisme, racisme, homophobie, haine = zéro tolérance
+
+## Fonctionnement
+
+Aucune inscription, aucun serveur central : ouvre le site, deux appareils se retrouvent automatiquement et échangent en direct (WebRTC). Tes créations restent sur ta machine et voyagent uniquement vers les pairs connectés.
+
+Hébergé gratuitement sur GitHub Pages : **https://yglsan2.github.io/artspace/**
+
+## Pour les développeurs
+
+Architecture en couches (P2P → profil → créations → messages → modération → API serveur optionnelle).
+Stack : HTML/CSS/JS vanilla + IndexedDB + WebTorrent (WebRTC), zéro build.
+Serveur Django/DRF prévu en couche optionnelle (recherche globale, médias lourds) avec la même API.
+
+Code réutilisé sous licence libre : WebTorrent (MIT).
