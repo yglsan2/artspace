@@ -62,6 +62,31 @@
     <ul id="modQueue" class="peer-list"><li class="empty">Rien en attente.</li></ul>
   </section>
 
+  <section class="card" id="villageCard">
+    <h2>🏘️ Le Village — rôles & candidatures</h2>
+    <p class="hint">Des rôles gagnés selon ton ancienneté, ta réputation et ta spécialisation. Chaque candidature exige de réussir un quiz sur la charte, puis est votée par les Juges du domaine.</p>
+    <div id="myRole" class="hint"></div>
+    <ul id="roleList" class="peer-list"></ul>
+    <div class="row">
+      <select id="candRole">
+        <option value="habitant">🏠 Habitant</option>
+        <option value="artisan">🎨 Artisan (domaine)</option>
+        <option value="adjoint">🧭 Adjoint</option>
+        <option value="juge">⚖️ Juge</option>
+        <option value="maire">🏛️ Maire</option>
+      </select>
+      <select id="candSpec">
+        <option value="droit de la cité">⚖️ droit de la cité</option>
+        <option value="médiation">🕊️ médiation</option>
+        <option value="accueil des nouveaux">🌱 accueil des nouveaux</option>
+      </select>
+    </div>
+    <button id="btnPostuler">Postuler (quiz de la charte requis)</button>
+    <div id="quizBox"></div>
+    <h3>Candidatures en cours</h3>
+    <ul id="candList" class="peer-list"><li class="empty">Aucune candidature.</li></ul>
+  </section>
+
   <section class="card" id="postsCard">
     <h2>Mes créations (local)</h2>
     <input id="postTitle" placeholder="Titre de la création" maxlength="80">

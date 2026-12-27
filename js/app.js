@@ -241,7 +241,10 @@ async function start() {
   await loadVotes();
   await loadExcluded();
   await loadExilDecisions();
+  await loadVillage();
   renderRanks();
+  renderVillage();
+  renderCandidatures();
   if (!profile.pseudo) profile.pseudo = "artiste-" + myId;
 
   try {
@@ -322,7 +325,11 @@ function sanctionOf(id) {
   return null;
 }
 
-function isReferent(dom) { return rankOf(profile.id) >= REFERENT_MIN_RANK && (profile.domaine || "autre") === dom; }
+function isReferent(dom) { return isJugeOuPlus(profile.id) && (profile.domaine || "autre") === dom; }
+function isJugeOuPlus(id) {
+  const r = roleOf(id);
+  return r === "juge" || r === "maire" || rankOf(id) >= REFERENT_MIN_RANK;
+}
 
 function canVote(targetId) {
   return targetId !== profile.id && interactions.has(targetId);
@@ -376,8 +383,9 @@ function renderRanks() {
     const s = scoreOf(id, dom);
     const sanc = sanctionOf(id);
     const referent = r >= REFERENT_MIN_RANK ? " ⭐ référent·e" : "";
+    const roleDef = VILLAGE_ROLES[roleOf(id)];
     const li = document.createElement("li");
-    li.innerHTML = `<span class="rank r${r}">${RANKS[r]}</span> <strong>${esc(p.pseudo || id)}</strong> — ${esc(dom)} — confiance ${s}${referent}${sanc ? ` — ⚠️ <strong>${sanc}</strong>` : ""}`;
+    li.innerHTML = `<span class="rank r${r}">${RANKS[r]}</span> <strong>${esc(p.pseudo || id)}</strong> — ${esc(dom)} — confiance ${s} — ${roleDef.icon} ${roleDef.name}${referent}${sanc ? ` — ⚠️ <strong>${sanc}</strong>` : ""}`;
     if (sanc) li.classList.add("warn-flag");
     ul.appendChild(li);
     if (id !== profile.id) {
@@ -483,3 +491,211 @@ window.__artspaceOnMsg = (m) => {
     }
   }
 };
+
+
+// ================= L6 — LE VILLAGE : rôles, spécialités, candidatures =================
+// Un micro-jeu de rôles à l'intérieur de la modération : chacun progresse du statut
+// d'Habitant à celui de Maire selon son ancienneté, sa réputation (La Traversée) et
+// sa spécialisation. Toute candidature passe par un quiz sur la charte, puis par
+// le vote des Juges (2 avis favorables requis, révocable par le Maire).
+
+const VILLAGE_ROLES = {
+  habitant: { name: "Habitant", icon: "🏠", minRank: 0, minAgeDays: 0,
+    desc: "membre du village ; peut voter après une vraie interaction" },
+  artisan: { name: "Artisan", icon: "🎨", minRank: 4, minAgeDays: 14,
+    desc: "reconnu dans son domaine artistique" },
+  adjoint: { name: "Adjoint", icon: "🧭", minRank: 5, minAgeDays: 30,
+    desc: "prononce sourdines et quarantaines, accueille les nouveaux" },
+  juge: { name: "Juge", icon: "⚖️", minRank: 6, minAgeDays: 60,
+    desc: "valide les exils et instruit les candidatures, avec une spécialité" },
+  maire: { name: "Maire", icon: "🏛️", minRank: 7, minAgeDays: 90,
+    desc: "veille aux rôles du domaine, dernier recours, peut révoquer un rôle" },
+};
+const SPECIALITES = ["droit de la cité", "médiation", "accueil des nouveaux"];
+
+const QUIZ = [
+  { q: "Que dit la charte des propos sexistes, racistes, homophobes ou haineux ?",
+    opts: ["Strictement interdits, partout (messages, bios, œuvres)", "Tolérés en privé", "Autorisés s'ils sont drôles"], ok: 0 },
+  { q: "Qui prononce un exil dans le village ?",
+    opts: ["N'importe quel membre, à -10", "Les Juges du domaine, à 2 validations", "C'est automatique à -5"], ok: 1 },
+  { q: "Où résident tes données sur ArtSpace ?",
+    opts: ["Sur un serveur central payant", "En local sur ton appareil + entre pairs", "Chez des annonceurs"], ok: 1 },
+  { q: "Un soutien réciproque entre deux mêmes comptes…",
+    opts: ["Est encouragé", "S'annule automatiquement", "Double le score"], ok: 1 },
+  { q: "La demi-vie d'un vote de confiance est de…",
+    opts: ["1 jour", "45 jours", "Elle ne s'use jamais"], ok: 1 },
+];
+
+let village = { roles: {}, candidatures: {} };
+async function loadVillage() {
+  village = (await dbGet("village")) || { roles: {}, candidatures: {} };
+  village.roles = village.roles || {};
+  village.candidatures = village.candidatures || {};
+}
+async function saveVillage() { await dbSet("village", village); }
+
+function roleOf(id) { return (village.roles[id] && village.roles[id].role) || "habitant"; }
+function myRole() { return roleOf(profile.id); }
+function canHold(role) {
+  const def = VILLAGE_ROLES[role];
+  if (!def) return false;
+  const ageOk = (Date.now() - (profile.createdAt || 0)) >= def.minAgeDays * 24 * 3600 * 1000;
+  return rankOf(profile.id) >= def.minRank && ageOk;
+}
+
+// ---- quiz + candidature ----
+let quizPending = null;
+document.getElementById("btnPostuler").onclick = () => {
+  const role = document.getElementById("candRole").value;
+  if (!canHold(role)) {
+    const def = VILLAGE_ROLES[role];
+    logMsg("", `Candidature ${def.name} refusée : il faut le palier « ${RANKS[def.minRank]} » et ${def.minAgeDays} jours d'ancienneté.`);
+    return;
+  }
+  quizPending = role;
+  renderQuiz();
+};
+
+function renderQuiz() {
+  const box = document.getElementById("quizBox");
+  if (!quizPending) { box.innerHTML = ""; return; }
+  const def = VILLAGE_ROLES[quizPending];
+  let html = `<p class="hint">Quiz d'entrée — rôle <strong>${def.icon} ${def.name}</strong> (${esc(def.desc)}). Toutes les réponses doivent être justes.</p>`;
+  QUIZ.forEach((q, i) => {
+    html += `<fieldset class="quiz-q"><legend>${i + 1}. ${esc(q.q)}</legend>` +
+      q.opts.map((o, j) => `<label><input type="radio" name="q${i}" value="${j}"> ${esc(o)}</label>`).join("") + `</fieldset>`;
+  });
+  html += `<div class="row"><button id="quizSubmit">Valider mes réponses</button></div><p class="hint" id="quizMsg"></p>`;
+  box.innerHTML = html;
+  document.getElementById("quizSubmit").onclick = () => {
+    let ok = true;
+    QUIZ.forEach((q, i) => {
+      const sel = box.querySelector(`input[name="q${i}"]:checked`);
+      if (!sel || Number(sel.value) !== q.ok) ok = false;
+    });
+    const msg = document.getElementById("quizMsg");
+    if (!ok) { msg.textContent = "❌ au moins une réponse est fausse — relis la charte et réessaie."; return; }
+    msg.textContent = "✅ quiz réussi.";
+    submitCandidature();
+  };
+}
+
+function submitCandidature() {
+  const cand = {
+    id: crypto.randomUUID(), from: profile.id, role: quizPending,
+    specialite: document.getElementById("candSpec").value,
+    ts: Date.now(), votes: { pro: [], contre: [] },
+  };
+  village.candidatures[cand.id] = cand;
+  saveVillage().then(renderCandidatures);
+  broadcast({ t: "cand", cand });
+  logMsg("", `📜 Candidature au rôle ${VILLAGE_ROLES[cand.role].icon} ${VILLAGE_ROLES[cand.role].name} envoyée — spécialité « ${cand.specialite} », soumise au vote des Juges.`);
+  quizPending = null;
+  renderQuiz();
+}
+
+async function voteCandidature(cid, pro) {
+  const cand = village.candidatures[cid];
+  if (!cand || !isJugeOuPlus(profile.id)) return;
+  const v = cand.votes;
+  if (v.pro.includes(profile.id) || v.contre.includes(profile.id)) return;
+  (pro ? v.pro : v.contre).push(profile.id);
+  await saveVillage();
+  broadcast({ t: "candVote", cid, pro, voter: profile.id });
+  renderCandidatures();
+  if (v.pro.length >= 2 && v.pro.length > v.contre.length) await grantRole(cand);
+}
+
+async function grantRole(cand) {
+  village.roles[cand.from] = { role: cand.role, specialite: cand.specialite, since: Date.now() };
+  delete village.candidatures[cand.id];
+  await saveVillage();
+  broadcast({ t: "role", target: cand.from, role: cand.role, specialite: cand.specialite });
+  logMsg("", `🏅 @${cand.from} devient ${VILLAGE_ROLES[cand.role].icon} ${VILLAGE_ROLES[cand.role].name} (${cand.specialite}).`);
+  renderVillage(); renderRanks(); renderCandidatures();
+}
+
+async function revokeRole(targetId) {
+  if (myRole() !== "maire") return;
+  delete village.roles[targetId];
+  await saveVillage();
+  broadcast({ t: "role", target: targetId, role: "habitant", specialite: null });
+  logMsg("", `🧹 @${targetId} revient au rôle d'Habitant (décision du Maire).`);
+  renderVillage(); renderRanks();
+}
+
+function renderVillage() {
+  const me = document.getElementById("myRole");
+  const r = myRole();
+  const def = VILLAGE_ROLES[r];
+  const mine = village.roles[profile.id];
+  me.innerHTML = `Ton rôle : <strong>${def.icon} ${def.name}</strong>${mine ? ` — spécialité « ${esc(mine.specialite)} »` : ""}`;
+  const ul = document.getElementById("roleList");
+  ul.innerHTML = "";
+  const all = new Map();
+  all.set(profile.id, profile);
+  for (const [id, p] of peers) all.set(id, p.profile);
+  for (const [id, p] of all) {
+    const role = roleOf(id);
+    const d = VILLAGE_ROLES[role];
+    const li = document.createElement("li");
+    li.innerHTML = `${d.icon} <strong>${esc(p.pseudo || id)}</strong> — ${d.name}${village.roles[id] ? ` (${esc(village.roles[id].specialite)})` : ""}`;
+    if (myRole() === "maire" && id !== profile.id && role !== "habitant") {
+      const b = document.createElement("button");
+      b.textContent = "Révoquer"; b.className = "danger";
+      b.onclick = () => revokeRole(id);
+      li.appendChild(b);
+    }
+    ul.appendChild(li);
+  }
+}
+
+function renderCandidatures() {
+  const ul = document.getElementById("candList");
+  const cands = Object.values(village.candidatures);
+  if (!cands.length) { ul.innerHTML = '<li class="empty">Aucune candidature.</li>'; return; }
+  ul.innerHTML = "";
+  for (const c of cands) {
+    const def = VILLAGE_ROLES[c.role];
+    const li = document.createElement("li");
+    li.innerHTML = `📜 <strong>@${esc(c.from)}</strong> postule à ${def.icon} <strong>${def.name}</strong> — spécialité « ${esc(c.specialite)} » (${c.votes.pro.length} pour / ${c.votes.contre.length} contre)`;
+    if (isJugeOuPlus(profile.id) && !c.votes.pro.includes(profile.id) && !c.votes.contre.includes(profile.id)) {
+      const row = document.createElement("div");
+      row.className = "row";
+      const bP = document.createElement("button"); bP.textContent = "👍 Approuver";
+      const bC = document.createElement("button"); bC.textContent = "👎 Refuser"; bC.className = "danger";
+      bP.onclick = () => voteCandidature(c.id, true);
+      bC.onclick = () => voteCandidature(c.id, false);
+      row.appendChild(bP); row.appendChild(bC);
+      li.appendChild(row);
+    }
+    ul.appendChild(li);
+  }
+}
+
+// réception P2P des candidatures et attributions de rôles
+(function extendOnMsg() {
+  const prev = window.__artspaceOnMsg;
+  window.__artspaceOnMsg = (m) => {
+    if (prev) prev(m);
+    if (m.t === "cand") {
+      if (!village.candidatures[m.cand.id]) {
+        village.candidatures[m.cand.id] = m.cand;
+        saveVillage().then(renderCandidatures);
+      }
+    } else if (m.t === "candVote") {
+      const c = village.candidatures[m.cid];
+      if (c && !c.votes.pro.includes(m.voter) && !c.votes.contre.includes(m.voter)) {
+        (m.pro ? c.votes.pro : c.votes.contre).push(m.voter);
+        saveVillage().then(() => {
+          renderCandidatures();
+          if (c.votes.pro.length >= 2 && c.votes.pro.length > c.votes.contre.length) grantRole(c);
+        });
+      }
+    } else if (m.t === "role") {
+      if (m.role === "habitant") delete village.roles[m.target];
+      else village.roles[m.target] = { role: m.role, specialite: m.specialite, since: Date.now() };
+      saveVillage().then(() => { renderVillage(); renderRanks(); });
+    }
+  };
+})();

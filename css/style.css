@@ -64,3 +64,8 @@ button:active { transform: scale(0.98); }
 .r4{background:#00c800}.r5{background:#0080ff;color:#fff}.r6{background:#4b0082;color:#fff}.r7{background:#9400d3;color:#fff}
 button.danger { background: #e53935; color: #fff; }
 .warn-flag { border-color: #e53935 !important; }
+
+/* Village : quiz de candidature */
+.quiz-q { border: 1px solid #2e3542; border-radius: 8px; margin: 8px 0; padding: 8px 10px; font-size: 0.85rem; }
+.quiz-q legend { font-size: 0.8rem; color: #4fc3f7; padding: 0 6px; }
+.quiz-q label { display: block; margin: 4px 0; font-size: 0.82rem; cursor: pointer; }
