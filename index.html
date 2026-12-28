@@ -68,15 +68,15 @@
 
   <section class="card" id="modCard">
     <h2>🗳️ Communauté & modération</h2>
-    <p class="hint">« La Traversée » : 8 paliers <span class="rank r0">cendre</span> → <span class="rank r1">braise</span> → <span class="rank r2">aurore</span> → <span class="rank r3">midi</span> → <span class="rank r4">sève</span> → <span class="rank r5">marée</span> → <span class="rank r6">minuit</span> → <span class="rank r7">étoile</span>. Confiance <strong>par domaine artistique</strong>, chaque vote a une demi-vie de 45 jours, et seuls les pairs avec qui tu as interagi peuvent recevoir ton vote.</p>
+    <p class="hint">« L'Escalier de l'Atelier » : 8 paliers <span class="rank r0">novice</span> → <span class="rank r1">initié</span> → <span class="rank r2">compagnon</span> → <span class="rank r3">maître</span> → <span class="rank r4">érudit</span> → <span class="rank r5">sage</span> → <span class="rank r6">étoile</span> → <span class="rank r7">légende</span>. Réputation = ancienneté + présence + <strong>parrainages</strong> (1 par membre ayant interagi, demi-vie 60 jours, réciproques annulés) — chaque membre compte pareil, pas de poids de vote.</p>
     <ul id="rankList" class="peer-list"></ul>
     <div class="row">
       <select id="voteTarget"></select>
-      <button id="voteUp">👍 Soutenir</button>
+      <button id="voteUp">🤝 Parrainer</button>
       <button id="voteDown" class="danger">🚩 Signaler</button>
     </div>
     <p class="hint" id="voteHint"></p>
-    <p class="hint">Sanctions graduées à effet réel : <strong>sourdine</strong> (−8) → <strong>quarantaine</strong> (−20) → <strong>exil</strong> (−50), prononcé uniquement par les référents du domaine (palier ≥ minuit, 2 validations requises). Droit de contestation : oui.</p>
+    <p class="hint">Sanctions graduées à effet réel : <strong>sourdine</strong> (3 signalements) → <strong>quarantaine</strong> (6) → <strong>exil</strong> (12), prononcé uniquement par les référents (palier ≥ étoile, 2 validations requises). Droit de contestation : oui.</p>
     <h3>File de modération</h3>
     <ul id="modQueue" class="peer-list"><li class="empty">Rien en attente.</li></ul>
   </section>
@@ -117,6 +117,15 @@
       <button id="btnRIC" class="danger">Convoquer un RIC</button>
     </div>
     <ul id="ricList" class="peer-list"><li class="empty">Aucun RIC en cours.</li></ul>
+  </section>
+
+  <section class="card" id="secteursCard">
+    <h2>🏰 Secteurs (communautés fondées par les membres)</h2>
+    <p class="hint">Palier « compagnon » + 7 jours d'ancienneté requis pour fonder un secteur. Chaque secteur a son propre swarm P2P, élit son <strong>Régent</strong> et peut le révoquer par RIC de secteur (mêmes seuils : 5 % de contestations, révocation à strictement &gt; 20 % des membres, min. 2 votes).</p>
+    <input id="sectNom" placeholder="Nom du secteur" maxlength="40">
+    <input id="sectDesc" placeholder="Description / thème du secteur" maxlength="140">
+    <button id="btnCreerSecteur">Fonder un secteur</button>
+    <ul id="sectList" class="peer-list"><li class="empty">Aucun secteur pour l'instant.</li></ul>
   </section>
 
   <section class="card" id="postsCard">

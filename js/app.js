@@ -196,6 +196,7 @@ function setNet(on) {
 
 function announce() {
   // présence : profil JSON + clé publique échangés sur chaque connexion
+  syncProfileSecteurs();
   for (const p of peers.values()) {
     try { p.wire.send(JSON.stringify({ proto: PROTO, from: profile.id, t: "hello", profile, pubKey: session ? session.pubJwk : null })); } catch (e) {}
   }
@@ -235,6 +236,7 @@ async function noteInteraction(id) {
 }
 
 function onWire(wire) {
+  syncProfileSecteurs();
   wire.on("data", async (raw) => {
     let m; try { m = JSON.parse(raw.toString()); } catch (e) { return; }
     if (!m || m.proto !== PROTO || m.from === profile.id) return;
@@ -395,10 +397,14 @@ async function boot() {
   await loadExcluded();
   await loadExilDecisions();
   await loadVillage();
+  await loadSecteurs();
   renderRanks();
   renderVillage();
   renderCandidatures();
   renderRICs();
+  renderSecteurs();
+  syncProfileSecteurs();
+  for (const g of mesSecteurs()) joinSecteurLobby(g.id);
   if (!profile.pseudo) profile.pseudo = "artiste-" + myId;
 
   try {
@@ -437,33 +443,30 @@ async function joinVillageLobbies() {
 }
 showAuth();
 
-// ================= L5 — Communauté & modération : « LA TRAVERSÉE » =================
-// Système original de confiance, pensé pour un réseau d'artistes :
-//  • réputation PAR DOMAINE artistique (photo, musique, vidéo…), pas globale ;
-//  • chaque vote a une DEMI-VIE de 45 jours : la confiance s'entretient, elle ne
-//    s'accumule pas — un rang ne s'obtient pas en quelques clics et ne dure pas éternellement ;
-//  • on ne peut voter que pour un pair avec qui l'on a réellement interagi (message ou création) ;
-//  • les soutiens réciproques entre deux mêmes comptes s'annulent (anti-entraide artificielle) ;
-//  • les comptes de moins de 7 jours votent avec un poids réduit à 25 % (anti-brigading) ;
-//  • sanctions graduées à effet réel : Sourdine → Quarantaine → Exil proposé aux référents du domaine ;
-//  • référent d'un domaine = membre au palier le plus haut de ce domaine (élu de fait, révocable par vote).
+// ================= L5 — Réputation & modération : « L'ESCALIER DE L'ATELIER » =================
+// Remplace l'ancien système de votes pondérés (trop concentré entre les hauts paliers).
+// La réputation repose sur TROIS piliers simples, visibles et non pondérés :
+//   • ancienneté du compte (jours) × 0,5
+//   • temps de présence sur le site (heures) × 2
+//   • parrainages reçus : UN par membre ayant réellement interagi, demi-vie 60 jours,
+//     parrainages réciproques annulés (anti-entraide artificielle) × 10
+// Chaque membre compte pareil : pas de poids de vote, pas de score cumulable à l'infini.
+// Sanctions par signalements (un par membre, demi-vie 60 jours) :
+//   sourdine ≥ 3 · quarantaine ≥ 6 · exil proposé ≥ 12 (validé par 2 référents, palier ≥ 6).
 
-const RANKS = ["cendre", "braise", "aurore", "midi", "sève", "marée", "minuit", "étoile"];
-const RANK_THRESHOLDS = [0, 3, 8, 20, 50, 120, 300, 800]; // score par domaine requis pour chaque palier
-const DEMI_VIE_MS = 45 * 24 * 3600 * 1000;               // demi-vie d'un vote : 45 jours
-const COMPTE_FIABLE_MS = 7 * 24 * 3600 * 1000;           // âge à partir duquel le vote compte plein
-const RECIPROQUE_MS = 7 * 24 * 3600 * 1000;              // fenêtre de détection des soutiens réciproques
-const SOURDINE = -8;    // messages/posts étiquetés, en attente de validation
-const QUARANTAINE = -20; // créations repliées derrière un avertissement
-const EXIL = -50;       // exclusion soumise au vote des référents du domaine
-const REFERENT_MIN_RANK = 6; // palier requis pour être référent
+const RANKS = ["novice", "initié", "compagnon", "maître", "érudit", "sage", "étoile", "légende"];
+const RANK_THRESHOLDS = [0, 10, 30, 80, 200, 500, 1200, 3000]; // score requis par palier
+const PARRAINAGE_DEMI_VIE_MS = 60 * 24 * 3600 * 1000;         // demi-vie d'un parrainage : 60 jours
+const RECIPROQUE_MS = 7 * 24 * 3600 * 1000;                  // fenêtre de détection des parrainages réciproques
+const SOURDINE_N = 3, QUARANTAINE_N = 6, EXIL_N = 12;        // seuils de signalements actifs
+const REFERENT_MIN_RANK = 6;                                 // palier requis pour être référent
 
-// voteStore : targetId -> { [domaine]: { voters: { voterId: { delta, w, ts } } } }
-let voteStore = {};
-let excluded = []; // ids exclus (décision des référents du domaine)
+// rep : id -> { parrainages: { voterId: ts }, signalements: { voterId: ts } }
+let rep = {};
+let excluded = []; // ids exclus (décision des référents)
 
-async function loadVotes() { voteStore = (await dbGet("votes")) || {}; }
-async function saveVotes() { await dbSet("votes", voteStore); }
+async function loadVotes() { rep = (await dbGet("rep")) || {}; }
+async function saveVotes() { await dbSet("rep", rep); }
 async function loadExcluded() { excluded = (await dbGet("excluded")) || []; }
 async function saveExcluded() { await dbSet("excluded", excluded); }
 
@@ -475,27 +478,36 @@ function domainOf(id) {
   return (p && p.profile && p.profile.domaine) || "autre";
 }
 
-function scoreOf(id, dom) {
-  const d = voteStore[id] && voteStore[id][dom];
-  if (!d) return 0;
-  let s = 0;
-  for (const v of Object.values(d.voters)) {
-    s += v.delta * v.w * Math.pow(0.5, (Date.now() - v.ts) / DEMI_VIE_MS);
-  }
-  return Math.round(s * 10) / 10;
+function infosOf(id) {
+  if (id === profile.id) return { ageJours: (Date.now() - (profile.createdAt || Date.now())) / 86400000, presenceH: (profile.presenceMs || 0) / 3600000 };
+  const p = peers.get(id);
+  if (p && p.profile) return { ageJours: (Date.now() - (p.profile.createdAt || Date.now())) / 86400000, presenceH: (p.profile.presenceMs || 0) / 3600000 };
+  return { ageJours: 0, presenceH: 0 };
 }
-
+function parrainagesActifs(id) {
+  const r = rep[id] && rep[id].parrainages; if (!r) return 0;
+  let n = 0; for (const ts of Object.values(r)) if (Date.now() - ts < PARRAINAGE_DEMI_VIE_MS) n++;
+  return n;
+}
+function signalementsActifs(id) {
+  const r = rep[id] && rep[id].signalements; if (!r) return 0;
+  let n = 0; for (const ts of Object.values(r)) if (Date.now() - ts < PARRAINAGE_DEMI_VIE_MS) n++;
+  return n;
+}
+function scoreOf(id) {
+  const i = infosOf(id);
+  return Math.round((i.ageJours * 0.5 + i.presenceH * 2 + parrainagesActifs(id) * 10) * 10) / 10;
+}
 function rankOf(id) {
-  const s = scoreOf(id, domainOf(id));
+  const s = scoreOf(id);
   for (let r = RANKS.length - 1; r > 0; r--) if (s >= RANK_THRESHOLDS[r]) return r;
   return 0;
 }
-
 function sanctionOf(id) {
-  const s = scoreOf(id, domainOf(id));
-  if (s <= EXIL) return "exil proposé";
-  if (s <= QUARANTAINE) return "quarantaine";
-  if (s <= SOURDINE) return "sourdine";
+  const n = signalementsActifs(id);
+  if (n >= EXIL_N) return "exil proposé";
+  if (n >= QUARANTAINE_N) return "quarantaine";
+  if (n >= SOURDINE_N) return "sourdine";
   return null;
 }
 
@@ -509,38 +521,29 @@ function canVote(targetId) {
   return targetId !== profile.id && interactions.has(targetId);
 }
 
-function voteWeight() {
-  let w = rankOf(profile.id) + 1; // poids = palier + 1
-  if (Date.now() - (profile.createdAt || 0) < COMPTE_FIABLE_MS) w = Math.max(1, Math.round(w * 0.25));
-  return w;
-}
-
 function castVote(targetId, delta) {
   if (!canVote(targetId)) return "il faut d'abord avoir interagi avec ce pair (message ou création reçue)";
-  const dom = domainOf(targetId);
-  const entry = voteStore[targetId] = voteStore[targetId] || {};
-  const d = entry[dom] = entry[dom] || { voters: {} };
-  if (d.voters[profile.id]) return "déjà voté pour ce profil dans ce domaine";
-  const w = voteWeight();
-  // annulation des soutiens réciproques récents (anti-entraide artificielle)
+  const r = rep[targetId] = rep[targetId] || { parrainages: {}, signalements: {} };
   if (delta > 0) {
-    const back = voteStore[profile.id] && voteStore[profile.id][domainOf(profile.id)] &&
-                 voteStore[profile.id][domainOf(profile.id)].voters[targetId];
-    if (back && back.delta > 0 && Date.now() - back.ts < RECIPROQUE_MS) {
-      delete voteStore[profile.id][domainOf(profile.id)].voters[targetId];
-      return "soutien réciproque détecté : les deux votes + s'annulent";
+    if (r.parrainages[profile.id]) return "déjà parrainé";
+    const back = rep[profile.id] && rep[profile.id].parrainages && rep[profile.id].parrainages[targetId];
+    if (back && Date.now() - back < RECIPROQUE_MS) {
+      delete rep[profile.id].parrainages[targetId];
+      return "parrainage réciproque détecté : les deux parrainages s'annulent";
     }
+    r.parrainages[profile.id] = Date.now();
+  } else {
+    if (r.signalements[profile.id]) return "déjà signalé";
+    r.signalements[profile.id] = Date.now();
   }
-  d.voters[profile.id] = { delta, w, ts: Date.now() };
   return null;
 }
 
 function applyRemoteVote(m) {
-  const entry = voteStore[m.target] = voteStore[m.target] || {};
-  const dom = m.domain || "autre";
-  const d = entry[dom] = entry[dom] || { voters: {} };
-  if (d.voters[m.voter] !== undefined) return false;
-  d.voters[m.voter] = { delta: m.delta, w: m.w || (m.rank + 1) || 1, ts: m.ts || Date.now() };
+  const r = rep[m.target] = rep[m.target] || { parrainages: {}, signalements: {} };
+  const store = m.delta > 0 ? r.parrainages : r.signalements;
+  if (store[m.voter] !== undefined) return false;
+  store[m.voter] = m.ts || Date.now();
   return true;
 }
 
@@ -554,12 +557,12 @@ function renderRanks() {
   for (const [id, p] of all) {
     const r = rankOf(id);
     const dom = domainOf(id);
-    const s = scoreOf(id, dom);
+    const s = scoreOf(id);
     const sanc = sanctionOf(id);
     const referent = r >= REFERENT_MIN_RANK ? " ⭐ référent·e" : "";
     const roleDef = VILLAGE_ROLES[roleOf(id)];
     const li = document.createElement("li");
-    li.innerHTML = `<span class="rank r${r}">${RANKS[r]}</span> <strong>${esc(p.pseudo || id)}</strong> — ${esc(dom)} — confiance ${s} — ${roleDef.icon} ${roleDef.name}${referent}${sanc ? ` — ⚠️ <strong>${sanc}</strong>` : ""}`;
+    li.innerHTML = `<span class="rank r${r}">${RANKS[r]}</span> <strong>${esc(p.pseudo || id)}</strong> — ${esc(dom)} — réputation ${s} (${parrainagesActifs(id)} parrainage(s), ${signalementsActifs(id)} signalement(s)) — ${roleDef.icon} ${roleDef.name}${referent}${sanc ? ` — ⚠️ <strong>${sanc}</strong>` : ""}`;
     if (sanc) li.classList.add("warn-flag");
     ul.appendChild(li);
     if (id !== profile.id) {
@@ -578,22 +581,21 @@ function updateVoteHint() {
   if (!el) return;
   if (!target) { el.textContent = ""; return; }
   el.textContent = canVote(target)
-    ? `poids de ton vote : ${voteWeight()} (palier ${RANKS[rankOf(profile.id)]})`
-    : "⚠️ vote indisponible : interagis d'abord avec ce pair (message ou création reçue).";
+    ? `parrainage possible : 1 par membre, demi-vie 60 jours (palier actuel : ${RANKS[rankOf(profile.id)]})`
+    : "⚠️ indisponible : interagis d'abord avec ce pair (message ou création reçue).";
 }
 
 function renderModQueue() {
   const ul = document.getElementById("modQueue");
-  const flagged = [...new Set(Object.keys(voteStore))].filter((id) => scoreOf(id, domainOf(id)) <= EXIL && !isExcluded(id));
+  const flagged = Object.keys(rep).filter((id) => signalementsActifs(id) >= EXIL_N && !isExcluded(id));
   if (!flagged.length) { ul.innerHTML = '<li class="empty">Rien en attente.</li>'; return; }
   ul.innerHTML = "";
   for (const id of flagged) {
     const dom = domainOf(id);
-    const s = scoreOf(id, dom);
     const li = document.createElement("li");
     const decisions = (exilDecisions[id] || {});
     const pro = (decisions.pro || []).length, contre = (decisions.contre || []).length;
-    li.innerHTML = `🚩 <strong>@${id}</strong> (${esc(dom)}) — confiance ${s} → exil soumis aux référents du domaine (${pro} pour / ${contre} contre)`;
+    li.innerHTML = `🚩 <strong>@${id}</strong> (${esc(dom)}) — ${signalementsActifs(id)} signalements actifs → exil soumis aux référents (${pro} pour / ${contre} contre)`;
     if (isReferent(dom) && !(decisions.pro || []).includes(profile.id) && !(decisions.contre || []).includes(profile.id)) {
       const row = document.createElement("div");
       row.className = "row";
@@ -619,7 +621,7 @@ async function exilVote(targetId, pro) {
   if (d.pro.length >= 2 && !isExcluded(targetId)) {
     excluded.push(targetId);
     await saveExcluded();
-    logMsg("", `🚫 @${targetId} exclu du domaine ${domainOf(targetId)} (2 référents ont validé). Droit de contestation : oui, par vote contraire des référents.`);
+    logMsg("", `🚫 @${targetId} exclu (2 référents ont validé). Droit de contestation : oui.`);
     const posts = (await dbGet("posts")) || [];
     renderPosts(posts);
   }
@@ -631,17 +633,17 @@ async function vote(delta) {
   const target = document.getElementById("voteTarget").value;
   if (!target) return;
   const err = castVote(target, delta);
-  if (err) { logMsg("", "Vote non enregistré : " + err + "."); return; }
+  if (err) { logMsg("", "Non enregistré : " + err + "."); return; }
   await saveVotes();
   renderRanks();
-  broadcast({ t: "vote", target, domain: domainOf(target), delta, voter: profile.id, rank: rankOf(profile.id), w: voteWeight(), ts: Date.now() });
-  logMsg("", (delta > 0 ? "👍 soutien de " : "🚩 signalement de ") + "@" + target + " (poids " + voteWeight() + ", domaine " + domainOf(target) + ")");
+  broadcast({ t: "vote", target, delta, voter: profile.id, ts: Date.now() });
+  logMsg("", (delta > 0 ? "🤝 parrainage de " : "🚩 signalement de ") + "@" + target);
 }
 document.getElementById("voteUp").onclick = () => vote(1);
 document.getElementById("voteDown").onclick = () => vote(-1);
 document.getElementById("voteTarget").onchange = updateVoteHint;
 
-// réception des messages des pairs (réplication P2P des votes et décisions d'exil)
+// réception des messages des pairs (réplication P2P des parrainages/signalements et décisions d'exil)
 window.__artspaceOnMsg = (m) => {
   if (m.t === "vote") {
     if (applyRemoteVote(m)) saveVotes().then(renderRanks);
@@ -666,10 +668,9 @@ window.__artspaceOnMsg = (m) => {
   }
 };
 
-
 // ================= L6 — LE VILLAGE : rôles, spécialités, candidatures =================
 // Un micro-jeu de rôles à l'intérieur de la modération : chacun progresse du statut
-// d'Habitant à celui de Maire selon son ancienneté, sa réputation (La Traversée) et
+// d'Habitant à celui de Maire selon son ancienneté, sa réputation (Escalier de l'Atelier) et
 // sa spécialisation. Toute candidature passe par un quiz sur la charte, puis par
 // le vote des Juges (2 avis favorables requis, révocable par le Maire).
 
@@ -695,10 +696,10 @@ const QUIZ = [
     opts: ["N'importe quel membre, à -10", "Les Juges du domaine, à 2 validations", "C'est automatique à -5"], ok: 1 },
   { q: "Où résident tes données sur ArtSpace ?",
     opts: ["Sur un serveur central payant", "En local sur ton appareil + entre pairs", "Chez des annonceurs"], ok: 1 },
-  { q: "Un soutien réciproque entre deux mêmes comptes…",
-    opts: ["Est encouragé", "S'annule automatiquement", "Double le score"], ok: 1 },
-  { q: "La demi-vie d'un vote de confiance est de…",
-    opts: ["1 jour", "45 jours", "Elle ne s'use jamais"], ok: 1 },
+  { q: "Un parrainage réciproque entre deux mêmes comptes…",
+    opts: ["Est encouragé", "S'annule automatiquement", "Double la réputation"], ok: 1 },
+  { q: "La demi-vie d'un parrainage est de…",
+    opts: ["1 jour", "60 jours", "Elle ne s'use jamais"], ok: 1 },
   { q: "Qui élit le Maire d'un domaine (ex. les musiciens) ?",
     opts: ["Tous les membres de ce domaine", "Les Juges seuls", "Personne : c'est héréditaire"], ok: 0 },
   { q: "Qui élit un Juge ?",
@@ -1126,3 +1127,273 @@ function renderRICs() {
   }
 }
 setInterval(() => { for (const ric of Object.values(village.rics || {})) if (!ric.clos) cloturerRICSiTermine(ric); }, 30000);
+
+// ================= L8 — SECTEURS : sous-communautés créées par les membres =================
+// Inspired de loin des BBS orientés jeu de rôles, sans rien recopier : chaque membre
+// assez ancien (palier compagnon, 7 jours) peut fonder un SECTEUR (nom, description),
+// qui a son propre swarm P2P, ses membres, et sa hiérarchie interne :
+//   Fondateur (créateur) → Régent élu par les membres du secteur → RIC de secteur possible.
+let secteurs = {}; // id -> { id, nom, desc, fondateur, membres:[], regent, candidatures:{}, rics:{}, contestations:[] }
+async function loadSecteurs() { secteurs = (await dbGet("secteurs")) || {}; }
+async function saveSecteurs() { await dbSet("secteurs", secteurs); }
+
+const secteurTorrents = new Map(); // secteurId -> torrent
+function mesSecteurs() { return Object.values(secteurs).filter((g) => g.membres.includes(profile.id)); }
+function syncProfileSecteurs() { profile.secteurs = mesSecteurs().map((g) => g.id); }
+async function joinSecteurLobby(id) {
+  if (!client || secteurTorrents.has(id)) return;
+  const h = await lobbyHash("secteur-" + id);
+  const t = client.add("magnet:?xt=urn:btih:" + h + "&tr=" + ANNOUNCE.map(encodeURIComponent).join("&tr="), { announce: ANNOUNCE });
+  t.on("ready", () => setNet(true));
+  t.on("wire", onWire);
+  t.on("error", () => {});
+  secteurTorrents.set(id, t);
+}
+function leaveSecteurLobby(id) {
+  const t = secteurTorrents.get(id);
+  if (t) { try { client.remove(t); } catch (e) {} secteurTorrents.delete(id); }
+}
+function membresConnusSecteur(g) {
+  let n = g.membres.includes(profile.id) ? 1 : 0;
+  for (const p of peers.values()) {
+    const ps = p.profile && p.profile.secteurs;
+    if (ps && ps.includes(g.id)) n++;
+  }
+  return Math.max(1, n);
+}
+function canCreerSecteur() {
+  return rankOf(profile.id) >= 3 && (Date.now() - (profile.createdAt || 0)) >= 7 * 86400000;
+}
+async function creerSecteur() {
+  const nom = document.getElementById("sectNom").value.trim();
+  const desc = document.getElementById("sectDesc").value.trim();
+  if (!nom) return;
+  if (!canCreerSecteur()) { logMsg("", "Création de secteur réservée au palier « compagnon » et 7 jours d'ancienneté."); return; }
+  const g = { id: crypto.randomUUID().slice(0, 8), nom, desc, fondateur: profile.id, membres: [profile.id], regent: null, candidatures: {}, rics: {}, contestations: [], ts: Date.now() };
+  secteurs[g.id] = g;
+  await saveSecteurs();
+  syncProfileSecteurs();
+  joinSecteurLobby(g.id);
+  broadcast({ t: "secteur", groupe: g });
+  logMsg("", `🏰 Secteur « ${nom} » fondé ! Swarm P2P rejoint, membres : @${profile.id}.`);
+  renderSecteurs();
+}
+document.getElementById("btnCreerSecteur").onclick = creerSecteur;
+async function rejoindreSecteur(id) {
+  const g = secteurs[id];
+  if (!g || g.membres.includes(profile.id)) return;
+  g.membres.push(profile.id);
+  await saveSecteurs(); syncProfileSecteurs(); joinSecteurLobby(id);
+  broadcast({ t: "secteur", groupe: g });
+  renderSecteurs();
+}
+async function quitterSecteur(id) {
+  const g = secteurs[id];
+  if (!g) return;
+  g.membres = g.membres.filter((m) => m !== profile.id);
+  await saveSecteurs(); syncProfileSecteurs(); leaveSecteurLobby(id);
+  broadcast({ t: "secteur", groupe: g });
+  renderSecteurs();
+}
+
+// ---- élections de Régent dans un secteur (membres du secteur uniquement) ----
+async function postulerRegent(gid) {
+  const g = secteurs[gid];
+  if (!g || !g.membres.includes(profile.id) || g.regent === profile.id) return;
+  const c = { id: crypto.randomUUID(), from: profile.id, ts: Date.now(), votes: { pro: [], contre: [] } };
+  g.candidatures[c.id] = c;
+  await saveSecteurs();
+  broadcast({ t: "secteurCand", gid, cand: c });
+  renderSecteurs();
+}
+function secteurElectionGagnee(g, c) {
+  const n = membresConnusSecteur(g);
+  return c.votes.pro.length > c.votes.contre.length && c.votes.pro.length >= 1 && (c.votes.pro.length + c.votes.contre.length) >= Math.min(2, n);
+}
+async function checkElectionSecteur(g, c) {
+  if (secteurElectionGagnee(g, c)) {
+    g.regent = c.from;
+    delete g.candidatures[c.id];
+    await saveSecteurs();
+    broadcast({ t: "secteurRole", gid: g.id, target: c.from, role: "regent" });
+    logMsg("", `👑 @${c.from} est élu Régent du secteur « ${g.nom} ».`);
+    renderSecteurs();
+  }
+}
+async function voterCandidatureSecteur(gid, cid, pro) {
+  const g = secteurs[gid];
+  const c = g && g.candidatures[cid];
+  if (!g || !c || !g.membres.includes(profile.id) || c.from === profile.id) return;
+  if (c.votes.pro.includes(profile.id) || c.votes.contre.includes(profile.id)) return;
+  (pro ? c.votes.pro : c.votes.contre).push(profile.id);
+  await saveSecteurs();
+  broadcast({ t: "secteurCandVote", gid, cid, pro, voter: profile.id });
+  renderSecteurs();
+  await checkElectionSecteur(g, c);
+}
+
+// ---- RIC de secteur contre le Régent (mêmes seuils démocratiques que le RIC de village) ----
+function ricSecteurActif(g) { return Object.values(g.rics).find((r) => !r.clos && Date.now() < r.endsAt) || null; }
+function canConvoquerRICSecteur(g) {
+  if (!g || !g.regent || g.regent === profile.id || !g.membres.includes(profile.id)) return false;
+  if (!interactions.has(g.regent)) return false;
+  if (ricSecteurActif(g)) return false;
+  const n = membresConnusSecteur(g);
+  return g.contestations.length >= Math.max(1, Math.ceil((RIC_CONTEST_PCT / 100) * n));
+}
+async function contesterRegent(gid) {
+  const g = secteurs[gid];
+  if (!g || !g.regent || g.regent === profile.id) return;
+  if (!g.contestations.includes(profile.id)) {
+    g.contestations.push(profile.id);
+    await saveSecteurs();
+    broadcast({ t: "secteurContest", gid, voter: profile.id });
+    renderSecteurs();
+  }
+}
+async function convoquerRICSecteur(gid) {
+  const g = secteurs[gid];
+  if (!canConvoquerRICSecteur(g)) return;
+  const ric = { id: crypto.randomUUID(), target: g.regent, motif: document.getElementById("ricMotif").value, from: profile.id, ts: Date.now(), endsAt: Date.now() + RIC_DUREE_MS, demandeurs: [...g.contestations], votes: {}, clos: false };
+  g.rics[ric.id] = ric;
+  await saveSecteurs();
+  broadcast({ t: "secteurRIC", gid, ric });
+  logMsg("", `🗳️ RIC de secteur convoqué contre le Régent @${g.regent} de « ${g.nom} » (motif : ${ric.motif}).`);
+  renderSecteurs();
+}
+function ricSecteurDecision(g, ric) {
+  const votes = Object.values(ric.votes);
+  const pro = votes.filter(Boolean).length;
+  const n = membresConnusSecteur(g);
+  const besoin = Math.max(2, Math.floor((RIC_REVOKE_PCT / 100) * n) + 1);
+  return { pro, contre: votes.length - pro, total: votes.length, besoin, n, revoque: votes.length > 0 && pro >= besoin };
+}
+async function voterRICSecteur(gid, rid, revoquer) {
+  const g = secteurs[gid];
+  const ric = g && g.rics[rid];
+  if (!g || !ric || ric.clos || ric.target === profile.id || !g.membres.includes(profile.id)) return;
+  if (ric.votes[profile.id] !== undefined) return;
+  ric.votes[profile.id] = revoquer;
+  await saveSecteurs();
+  broadcast({ t: "secteurRICVote", gid, rid, revoquer, voter: profile.id });
+  renderSecteurs();
+  await cloturerRICSecteur(g, ric);
+}
+async function cloturerRICSecteur(g, ric) {
+  const d = ricSecteurDecision(g, ric);
+  if (!ric.clos && (Date.now() >= ric.endsAt || d.total >= d.n || d.pro >= d.besoin)) {
+    ric.clos = true; ric.closTs = Date.now(); ric.resultat = { pro: d.pro, contre: d.contre, revoque: d.revoque };
+    if (d.revoque) { g.regent = null; logMsg("", `🚪 Régent @${ric.target} révoqué du secteur « ${g.nom} » (${d.pro}/${d.n}, besoin ${d.besoin}).`); }
+    else logMsg("", `✅ Régent @${ric.target} maintenu dans « ${g.nom} » (${d.pro} révoquer / ${d.contre} conserver).`);
+    await saveSecteurs();
+    broadcast({ t: "secteurRICClos", gid, ric });
+    renderSecteurs();
+  }
+}
+
+// ---- rendu + réception P2P des secteurs ----
+function renderSecteurs() {
+  const ul = document.getElementById("sectList");
+  if (!ul) return;
+  const liste = Object.values(secteurs).sort((a, b) => b.ts - a.ts);
+  if (!liste.length) { ul.innerHTML = '<li class="empty">Aucun secteur pour l\'instant.</li>'; return; }
+  ul.innerHTML = "";
+  for (const g of liste) {
+    const n = membresConnusSecteur(g);
+    const suisMembre = g.membres.includes(profile.id);
+    const li = document.createElement("li");
+    let html = `🏰 <strong>${esc(g.nom)}</strong> (${esc(g.id)}) — ${esc(g.desc || "")}<br>
+      👤 fondateur @${esc(g.fondateur)} · 👑 régent ${g.regent ? "@" + esc(g.regent) : "aucun"} · ${g.membres.length} membre(s) déclarés, ~${n} connus · contestations ${g.contestations.length}/${Math.max(1, Math.ceil((RIC_CONTEST_PCT / 100) * n))}`;
+    li.innerHTML = html;
+    const row = document.createElement("div");
+    row.className = "row";
+    if (suisMembre) {
+      const bQ = document.createElement("button"); bQ.textContent = "Quitter"; bQ.className = "danger";
+      bQ.onclick = () => quitterSecteur(g.id);
+      const bP = document.createElement("button"); bP.textContent = "Postuler Régent";
+      bP.onclick = () => postulerRegent(g.id);
+      const bC = document.createElement("button"); bC.textContent = "⚠️ Contester le Régent";
+      bC.onclick = () => contesterRegent(g.id);
+      const bR = document.createElement("button"); bR.textContent = "🗳️ RIC secteur"; bR.className = "danger";
+      bR.onclick = () => convoquerRICSecteur(g.id);
+      row.appendChild(bQ); row.appendChild(bP); row.appendChild(bC); row.appendChild(bR);
+    } else {
+      const bJ = document.createElement("button"); bJ.textContent = "Rejoindre";
+      bJ.onclick = () => rejoindreSecteur(g.id);
+      row.appendChild(bJ);
+    }
+    li.appendChild(row);
+    // candidatures en cours
+    for (const c of Object.values(g.candidatures)) {
+      const sub = document.createElement("div");
+      sub.className = "hint";
+      sub.textContent = `📜 @${esc(c.from)} candidat·e Régent (${c.votes.pro.length} pour / ${c.votes.contre.length} contre)`;
+      if (suisMembre && c.from !== profile.id && !c.votes.pro.includes(profile.id) && !c.votes.contre.includes(profile.id)) {
+        const r2 = document.createElement("div"); r2.className = "row";
+        const bP = document.createElement("button"); bP.textContent = "👍";
+        const bC = document.createElement("button"); bC.textContent = "👎"; bC.className = "danger";
+        bP.onclick = () => voterCandidatureSecteur(g.id, c.id, true);
+        bC.onclick = () => voterCandidatureSecteur(g.id, c.id, false);
+        r2.appendChild(bP); r2.appendChild(bC);
+        sub.appendChild(r2);
+      }
+      li.appendChild(sub);
+    }
+    // RIC en cours
+    for (const ric of Object.values(g.rics)) {
+      if (ric.clos) continue;
+      const d = ricSecteurDecision(g, ric);
+      const sub = document.createElement("div");
+      sub.className = "hint";
+      sub.textContent = `🗳️ RIC contre @${esc(ric.target)} — motif « ${esc(ric.motif)} » — ${d.pro} 🚪 / ${d.contre} ✅ (besoin ${d.besoin}/${d.n})`;
+      if (suisMembre && ric.target !== profile.id && ric.votes[profile.id] === undefined) {
+        const r2 = document.createElement("div"); r2.className = "row";
+        const bR = document.createElement("button"); bR.textContent = "🚪 Révoquer"; bR.className = "danger";
+        const bK = document.createElement("button"); bK.textContent = "✅ Conserver";
+        bR.onclick = () => voterRICSecteur(g.id, ric.id, true);
+        bK.onclick = () => voterRICSecteur(g.id, ric.id, false);
+        r2.appendChild(bR); r2.appendChild(bK);
+        sub.appendChild(r2);
+      }
+      li.appendChild(sub);
+    }
+    ul.appendChild(li);
+  }
+}
+
+(function extendOnMsgSecteurs() {
+  const prev = window.__artspaceOnMsg;
+  window.__artspaceOnMsg = (m) => {
+    if (prev) prev(m);
+    if (m.t === "secteur") {
+      const g = m.groupe;
+      if (g && !secteurs[g.id]) { secteurs[g.id] = g; saveSecteurs().then(renderSecteurs); }
+      else if (g) { secteurs[g.id] = { ...secteurs[g.id], ...g }; saveSecteurs().then(renderSecteurs); }
+      if (g && g.membres.includes(profile.id)) joinSecteurLobby(g.id);
+    } else if (m.t === "secteurCand") {
+      const g = secteurs[m.gid];
+      if (g && !g.candidatures[m.cand.id]) { g.candidatures[m.cand.id] = m.cand; saveSecteurs().then(renderSecteurs); }
+    } else if (m.t === "secteurCandVote") {
+      const g = secteurs[m.gid]; const c = g && g.candidatures[m.cid];
+      if (c && !c.votes.pro.includes(m.voter) && !c.votes.contre.includes(m.voter)) {
+        (m.pro ? c.votes.pro : c.votes.contre).push(m.voter);
+        saveSecteurs().then(() => { renderSecteurs(); checkElectionSecteur(g, c); });
+      }
+    } else if (m.t === "secteurRole") {
+      const g = secteurs[m.gid];
+      if (g && m.role === "regent") { g.regent = m.target; saveSecteurs().then(renderSecteurs); }
+    } else if (m.t === "secteurContest") {
+      const g = secteurs[m.gid];
+      if (g && !g.contestations.includes(m.voter)) { g.contestations.push(m.voter); saveSecteurs().then(renderSecteurs); }
+    } else if (m.t === "secteurRIC") {
+      const g = secteurs[m.gid];
+      if (g && !g.rics[m.ric.id]) { g.rics[m.ric.id] = m.ric; saveSecteurs().then(renderSecteurs); }
+    } else if (m.t === "secteurRICVote") {
+      const g = secteurs[m.gid]; const ric = g && g.rics[m.rid];
+      if (ric && ric.votes[m.voter] === undefined) { ric.votes[m.voter] = m.revoquer; saveSecteurs().then(async () => { renderSecteurs(); await cloturerRICSecteur(g, ric); }); }
+    } else if (m.t === "secteurRICClos") {
+      const g = secteurs[m.gid];
+      if (g) { g.rics[m.ric.id] = m.ric; if (m.ric.resultat && m.ric.resultat.revoque) g.regent = null; saveSecteurs().then(renderSecteurs); }
+    }
+  };
+})();
