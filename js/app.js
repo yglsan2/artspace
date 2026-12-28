@@ -2270,11 +2270,14 @@ async function benir(wishId) {
   const n = Object.keys(w.benedictions).length;
   if (n >= 3 && !w.fleuri) {
     w.fleuri = true;
+    w.exauce = true; // selon la tradition, le vœu fleuri s'exauce
     await saveWishes();
-    broadcast({ t: "wishFleuri", wishId });
-    await logJournal("yggdrasil", `🌸 Le vœu ${w.rune} de @${w.from} (« ${w.text.slice(0, 60)}… ») a fleuri sur l'Yggdrasil (3 bénédictions).`);
-    logMsg("", `🌸 Le vœu de @${w.from} a fleuri sur l'Yggdrasil ! (3 ✨ bénédictions)`);
+    broadcast({ t: "wishFleuri", wishId, exauce: true });
+    await logJournal("yggdrasil", `🌟 Le vœu ${w.rune} de @${w.from} (« ${w.text.slice(0, 60)}… ») a fleuri puis s'est EXAUcé sur l'Yggdrasil (3 bénédictions) — la tradition le proclame exaucé.`);
+    logMsg("", `🌟 PROCLAMATION DE L'ARBRE — « Le vœu ${w.rune} de @${w.from} a fleuri… et s'exauce. » Selon la tradition, ainsi en est-il des vœux sincères bénis trois fois.`);
+    if (w.from === profile.id) await addXP(profile.id, 20, "vœu exaucé par l'Yggdrasil");
     notif("yggdrasilCard");
+    renderWishes();
   }
 }
 function renderWishes() {
@@ -2282,10 +2285,13 @@ function renderWishes() {
   if (!ul) return;
   if (!wishes.length) { ul.innerHTML = '<li class="empty">Aucun vœu pour l\'instant — l\'arbre attend tes feuilles.</li>'; return; }
   ul.innerHTML = "";
+  const exauces = wishes.filter((w) => w.exauce).length;
+  const stats = document.getElementById("wishStats");
+  if (stats) stats.textContent = String(exauces);
   for (const w of [...wishes].reverse()) {
     const n = Object.keys(w.benedictions).length;
     const li = document.createElement("li");
-    li.innerHTML = `${w.fleuri ? "🌸" : "🌿"} <strong class="rune">${w.rune}</strong> <span class="badge">${esc(w.kind)}</span> <strong>@${esc(w.from)}</strong> (${esc(w.pseudo || "")}) : <em>${esc(w.text)}</em> — ${n} ✨`;
+    li.innerHTML = `${w.exauce ? "🌟" : w.fleuri ? "🌸" : "🌿"} <strong class="rune">${w.rune}</strong> <span class="badge">${esc(w.kind)}</span> <strong>@${esc(w.from)}</strong> (${esc(w.pseudo || "")}) : <em>${esc(w.text)}</em> — ${n} ✨`;
     if (w.from !== profile.id && !w.benedictions[profile.id]) {
       const b = document.createElement("button");
       b.textContent = "✨ Bénir"; b.style.padding = "2px 8px"; b.style.fontSize = "0.72rem"; b.style.marginLeft = "6px";
@@ -2306,7 +2312,7 @@ function renderWishes() {
       if (w && !w.benedictions[m.from]) { w.benedictions[m.from] = Date.now(); saveWishes().then(renderWishes); }
     } else if (m.t === "wishFleuri") {
       const w = wishes.find((x) => x.id === m.wishId);
-      if (w && !w.fleuri) { w.fleuri = true; saveWishes().then(renderWishes); logMsg("", `🌸 Un vœu a fleuri sur l'Yggdrasil !`); }
+      if (w && !w.fleuri) { w.fleuri = true; w.exauce = !!m.exauce; saveWishes().then(renderWishes); logMsg("", m.exauce ? `🌟 Un vœu s'est EXAUcé sur l'Yggdrasil !` : `🌸 Un vœu a fleuri sur l'Yggdrasil !`); }
     }
   };
 })();

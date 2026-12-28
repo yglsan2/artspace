@@ -103,3 +103,7 @@ body.light .help-bubble { background: #0b7285; color: #fff; }
 /* Yggdrasil */
 #yggdrasilCard { border-color: #2e5d3a; background: linear-gradient(180deg, rgba(27,94,32,0.15), transparent); }
 .rune { color: #8bc34a; font-size: 1.1rem; }
+.lore { font-size: 0.8rem; color: #b9c4d0; border: 1px dashed #2e5d3a; border-radius: 8px; padding: 8px 10px; }
+.lore summary { cursor: pointer; color: #8bc34a; font-weight: 700; }
+.lore p { margin: 6px 0; line-height: 1.45; }
+body.light .lore { color: #3a4352; }
