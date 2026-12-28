@@ -134,6 +134,7 @@ async function loadProfile() {
   for (const o of sel.options) o.selected = profile.villages.includes(o.value);
   document.getElementById("domaine").value = profile.domaine || "photo";
   document.getElementById("apiUrl").value = profile.apiUrl || "";
+  document.getElementById("donUrl").value = profile.donUrl || "";
   document.getElementById("statutPro").value = profile.statutPro || "";
   renderLiensEditor();
   updateMaxMediaHint();
@@ -154,6 +155,7 @@ document.getElementById("saveProfile").onclick = async () => {
   if (!Array.isArray(profile.liens)) profile.liens = myLiens();
   profile.statutPro = document.getElementById("statutPro").value;
   profile.apiUrl = document.getElementById("apiUrl").value.trim().replace(/\/$/, "");
+  profile.donUrl = document.getElementById("donUrl").value.trim().replace(/\/$/, "");
   await dbSet("profile", profile);
   if (profile.apiUrl) mirrorProfileToServer(); // publie le profil public sur l'API (recherche globale)
   announce(); // re-publie la présence avec le nouveau profil
@@ -280,6 +282,7 @@ document.getElementById("addPost").onclick = async () => {
 // ---------- Fontaine des vœux : lien de don ----------
 const DON_URL_DEFAUT = "https://www.tipeee.com/artspace";
 function urlDeDon() {
+  if (profile.donUrl) return profile.donUrl;
   const l = (profile.liens || []).find((x) => /tipeee|ko-fi|kofi|paypal|liberapay|donate/i.test((x.label || "") + " " + (x.url || "")));
   return (l && l.url) || DON_URL_DEFAUT;
 }
@@ -1737,6 +1740,12 @@ function applyTheme() {
   const sel = document.getElementById("themeSelect");
   if (sel) sel.value = t;
 }
+document.getElementById("logoTitle").onclick = async () => {
+  const cur = THEMES.findIndex((x) => x.id === (profile.theme || "dark"));
+  profile.theme = THEMES[(cur + 1) % THEMES.length].id;
+  await dbSet("profile", profile);
+  applyTheme();
+};
 document.getElementById("themeSelect").onchange = async (e) => {
   profile.theme = e.target.value;
   await dbSet("profile", profile);

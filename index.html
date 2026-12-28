@@ -9,7 +9,7 @@
 </head>
 <body>
 <header class="topbar">
-  <h1>🎨 ArtSpace</h1>
+  <h1 id="logoTitle" title="Cliquer pour changer de thème" style="cursor:pointer">🎨 ArtSpace</h1>
   <input id="searchInput" placeholder="🔍 Rechercher un membre, un secteur, une création…" style="max-width:260px">
   <div class="moi">
     <span id="myHandle" class="handle">…</span>
@@ -106,6 +106,8 @@
     </select>
     <label class="hint" for="apiUrl">URL de l'API serveur optionnelle (gros médias + recherche globale) :</label>
     <input id="apiUrl" placeholder="https://mon-serveur.example" maxlength="120">
+    <label class="hint" for="donUrl">Lien de don du projet (ta page Tipeee, ex. https://www.tipeee.com/fr/tonpseudo) — bouton de la fontaine des vœux :</label>
+    <input id="donUrl" placeholder="https://www.tipeee.com/fr/…" maxlength="200">
     <button id="saveProfile" data-help="Enregistre ton profil localement et le publie à tes pairs. Tes villages définissent où tu votes ; ton village principal est celui où tu as des responsabilités.">Enregistrer mon profil</button>
     <button id="btnExport" style="background:#2e3542;color:#e8eaf0">📦 Exporter toutes mes données (JSON)</button>
     <label class="hint" for="importSocialFile">Importer mes données d'autres réseaux (plusieurs fichiers possibles) : Facebook, Instagram, YouTube (Takeout), X/Twitter, Myspace, Pinterest, CSV…</label>
