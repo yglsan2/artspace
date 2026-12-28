@@ -1747,13 +1747,16 @@ document.getElementById("searchInput").addEventListener("input", (e) => {
 // ---- Thème clair / sombre ----
 const THEMES = [
   { id: "dark",   cls: "",        label: "🌌 Nuit" },
+  { id: "noir",   cls: "noir",    label: "🖤 Encre" },
+  { id: "brume",  cls: "brume",   label: "🌫️ Brume" },
   { id: "ocean",  cls: "ocean",   label: "🌊 Océan" },
   { id: "aurore", cls: "aurore",  label: "🌿 Aurore" },
   { id: "sable",  cls: "sable",   label: "🏜️ Sable" },
   { id: "sunset", cls: "sunset",  label: "🌆 Crépuscule" },
   { id: "light",  cls: "light",   label: "☀️ Clair" },
+  { id: "lin",    cls: "lin",     label: "🤍 Lin" },
 ];
-const THEME_CLASSES = ["light", "sunset", "ocean", "aurore", "sable"];
+const THEME_CLASSES = ["light", "sunset", "ocean", "aurore", "sable", "noir", "brume", "lin"];
 function applyTheme() {
   const t = (profile.theme && THEMES.some((x) => x.id === profile.theme)) ? profile.theme : "dark";
   const cur = THEMES.find((x) => x.id === t);

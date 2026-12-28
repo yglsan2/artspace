@@ -122,6 +122,48 @@ body.sable {
     var(--bg);
 }
 
+/* Thème « Encre » : noir pur, accents gris neutres */
+body.noir {
+  --bg: #050505; --bg-soft: #0d0d0d; --card: rgba(255,255,255,0.04); --card-solid: #0f0f0f;
+  --border: rgba(255,255,255,0.09); --border-strong: rgba(255,255,255,0.18);
+  --text: #f0f0f0; --text-dim: #9a9a9a;
+  --accent: #d4d4d4; --accent-2: #a3a3a3; --accent-3: #e5e5e5; --accent-ink: #0a0a0a;
+  --link: #d4d4d4; --input-bg: rgba(255,255,255,0.05);
+  --shadow: 0 12px 30px rgba(0,0,0,0.6);
+  --grad: linear-gradient(135deg, #e5e5e5, #a3a3a3 55%, #d4d4d4);
+  background: radial-gradient(1100px 550px at 80% -10%, rgba(255,255,255,0.06), transparent 62%), var(--bg);
+}
+
+/* Thème « Brume » : gris-bleu doux, très neutre et reposant */
+body.brume {
+  --bg: #10151c; --bg-soft: #17202b; --card: rgba(255,255,255,0.04); --card-solid: #182230;
+  --border: rgba(255,255,255,0.08); --border-strong: rgba(255,255,255,0.15);
+  --text: #e8edf3; --text-dim: #93a1b3;
+  --accent: #8fa8c0; --accent-2: #a8bccf; --accent-3: #7d93a8; --accent-ink: #0c1218;
+  --link: #a8c0d8; --input-bg: rgba(255,255,255,0.05);
+  --shadow: 0 12px 30px rgba(0,0,0,0.4);
+  --grad: linear-gradient(135deg, var(--accent), var(--accent-2) 55%, var(--accent-3));
+  background:
+    radial-gradient(1100px 550px at 80% -10%, rgba(143,168,192,0.10), transparent 62%),
+    radial-gradient(900px 520px at -12% 28%, rgba(168,188,207,0.07), transparent 58%),
+    var(--bg);
+}
+
+/* Thème « Lin » : clair chaud très doux, beige naturel */
+body.lin {
+  --bg: #f6f2ec; --bg-soft: #efe9e0; --card: #fffdf9; --card-solid: #fffdf9;
+  --border: #e5ddd0; --border-strong: #d5cab8;
+  --text: #3a352e; --text-dim: #8a8072;
+  --accent: #b08968; --accent-2: #a3b18a; --accent-3: #d4a373; --accent-ink: #ffffff;
+  --link: #9c6b4f; --input-bg: #f1ece3;
+  --shadow: 0 10px 26px rgba(120, 100, 70, 0.12);
+  --grad: linear-gradient(135deg, var(--accent), var(--accent-2) 55%, var(--accent-3));
+  background:
+    radial-gradient(1100px 550px at 80% -10%, rgba(176,137,104,0.10), transparent 62%),
+    radial-gradient(900px 520px at -12% 28%, rgba(163,177,138,0.10), transparent 58%),
+    var(--bg);
+}
+
 body.light {
   --bg: #f2f0f5;
   --bg-soft: #eceaf6;
