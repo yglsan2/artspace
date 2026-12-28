@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>ArtSpace — réseau artistique P2P</title>
-<link rel="stylesheet" href="css/style.css?v=11">
+<link rel="stylesheet" href="css/style.css?v=12">
 <link rel="manifest" href="manifest.webmanifest">
 </head>
 <body>
@@ -119,6 +119,7 @@
   <section class="card" id="pairsCard">
     <h2>Pairs connectés <span id="peerCount" class="badge">0</span></h2>
     <p class="hint">Réseau maillé : lobby global + un swarm par domaine artistique ; les messages (votes, RIC, créations) sont relayés de pair en pair (TTL 3).</p>
+    <button id="btnInvite" type="button" data-help="Copie le lien d'invitation : toute personne qui l'ouvre rejoint le même lobby P2P que toi.">🔗 Copier le lien d'invitation</button>
     <ul id="peerList" class="peer-list"><li class="empty">Aucun pair pour l'instant — ouvre un autre onglet/appareil.</li></ul>
     <ul id="searchResults" class="peer-list"></ul>
   </section>
@@ -275,7 +276,7 @@
 </footer>
 
 <script src="js/webtorrent.min.js"></script>
-<script src="js/app.js?v=11"></script>
+<script src="js/app.js?v=12"></script>
 <script>
 // Garde-fou anti-cache : si une vieille version du JS est servie par le cache, on recharge une fois.
 window.addEventListener("load", function () {

@@ -5,7 +5,11 @@
 "use strict";
 
 // ---- Constantes réseau ----
-const LOBBY_INFOHASH = "e7be21f899299587288247710fc65195fa977717"; // lobby "artspace-lobby-v1"
+// lobby public fixe par défaut ; ?lobby=<infoHash 40 hex> permet un lobby privé invité
+const LOBBY_INFOHASH = (() => {
+  const q = new URLSearchParams(location.search).get("lobby") || "";
+  return /^[0-9a-f]{40}$/i.test(q) ? q.toLowerCase() : "e7be21f899299587288247710fc65195fa977717"; // lobby "artspace-lobby-v1"
+})();
 
 const ANNOUNCE = [
   "wss://tracker.openwebtorrent.com",
@@ -372,6 +376,17 @@ async function mirrorCommentToServer(postId, c) {
 // ---- Réseau P2P (WebTorrent) ----
 const peers = new Map(); // id -> { wire, profile }
 let client = null;
+
+// ---------- Invitation : copier le lien du lobby ----------
+function lienInvitation() {
+  const base = location.origin + location.pathname;
+  return LOBBY_INFOHASH === "e7be21f899299587288247710fc65195fa977717" ? base : base + "?lobby=" + LOBBY_INFOHASH;
+}
+document.getElementById("btnInvite").onclick = async () => {
+  const lien = lienInvitation();
+  try { await navigator.clipboard.writeText(lien); logMsg("", "🔗 Lien d'invitation copié : " + lien + " — ouvre-le sur un autre appareil pour rejoindre le même réseau."); }
+  catch (e) { logMsg("", "🔗 Lien d'invitation : " + lien); }
+};
 
 function setNet(on) {
   const b = document.getElementById("netStatus");
