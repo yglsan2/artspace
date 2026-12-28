@@ -68,6 +68,7 @@ document.getElementById("saveProfile").onclick = async () => {
   profile.domaine = document.getElementById("domaine").value;
   await dbSet("profile", profile);
   announce(); // re-publie la présence avec le nouveau profil
+  joinDomainLobby(); // rejoint le swarm du nouveau domaine
   logMsg("", "Profil enregistré localement ✓ (répliqué aux pairs connectés)");
 };
 
@@ -139,11 +140,26 @@ function announce() {
   }
 }
 
+const seenMsgs = new Set(); // dédoublonnage des messages relayés (anti-boucle)
 function broadcast(obj) {
-  const msg = JSON.stringify({ proto: PROTO, from: profile.id, ...obj });
+  const id = crypto.randomUUID();
+  seenMsgs.add(id);
+  const msg = JSON.stringify({ proto: PROTO, from: profile.id, id, ttl: 3, ...obj });
   for (const p of peers.values()) {
     try { p.wire.send(msg); } catch (e) {}
   }
+}
+
+// hash du lobby d'un domaine (sha1 du nom) -> un swarm par village artistique
+async function lobbyHash(dom) {
+  const s = "artspace-lobby-v1-" + dom;
+  if (crypto.subtle && crypto.subtle.digest) {
+    const buf = await crypto.subtle.digest("SHA-1", new TextEncoder().encode(s));
+    return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
+  }
+  let h = 5381;
+  for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) >>> 0;
+  return (h.toString(16).padStart(8, "0") + "0".repeat(32)).slice(0, 40);
 }
 
 // interactions réelles constatées (message reçu, création reçue, salut) : seul un pair
@@ -160,6 +176,11 @@ function onWire(wire) {
   wire.on("data", (raw) => {
     let m; try { m = JSON.parse(raw.toString()); } catch (e) { return; }
     if (!m || m.proto !== PROTO || m.from === profile.id) return;
+    if (m.id) { // dédoublonnage : un message relayé n'est traité qu'une fois
+      if (seenMsgs.has(m.id)) return;
+      seenMsgs.add(m.id);
+      if (seenMsgs.size > 1000) seenMsgs.delete(seenMsgs.values().next().value);
+    }
     if (m.t === "hello") {
       peers.set(m.from, { wire, profile: m.profile });
       if (typeof wire.send === "function") {
@@ -177,6 +198,14 @@ function onWire(wire) {
       logMsg(m.from, (sanc ? `⚠️ [${sanc}] ` : "") + m.text, false);
     }
     if (window.__artspaceOnMsg) window.__artspaceOnMsg(m);
+    // relais maillé : on fait suivre le message aux AUTRES pairs avec TTL-1,
+    // pour que votes, RIC, candidatures et créations traversent tout le swarm
+    if (m.ttl && m.ttl > 1 && m.t !== "hello" && m.t !== "msg") {
+      const fwd = JSON.stringify({ ...m, ttl: m.ttl - 1 });
+      for (const p of peers.values()) {
+        if (p.wire !== wire) { try { p.wire.send(fwd); } catch (e) {} }
+      }
+    }
   });
   wire.on("close", () => {
     for (const [id, p] of peers) if (p.wire === wire) peers.delete(id);
@@ -259,12 +288,30 @@ async function start() {
     console.warn("WebTorrent indisponible : mode local seul.", e);
     return;
   }
-  // rejoint le lobby : tout membre d'ArtSpace s'y retrouve
+  // lobby GLOBAL : tout membre d'ArtSpace s'y retrouve (découverte inter-domaines)
   const lobby = client.add("magnet:?xt=urn:btih:" + LOBBY_INFOHASH + "&tr=" + ANNOUNCE.map(encodeURIComponent).join("&tr="), { announce: ANNOUNCE });
   lobby.on("ready", () => setNet(true));
   lobby.on("wire", onWire);
   lobby.on("error", () => setNet(false));
   client.on("error", () => setNet(false));
+  joinDomainLobby(); // lobby du domaine artistique (un swarm par village)
+}
+
+// rejoint (ou rejoint à nouveau) le lobby propre au domaine artistique courant
+let domainTorrent = null;
+let currentDomain = null;
+function joinDomainLobby() {
+  if (!client) return;
+  const dom = profile.domaine || "autre";
+  lobbyHash(dom).then((h) => {
+    if (currentDomain === dom && domainTorrent) return;
+    if (domainTorrent) { try { client.remove(domainTorrent); } catch (e) {} }
+    currentDomain = dom;
+    domainTorrent = client.add("magnet:?xt=urn:btih:" + h + "&tr=" + ANNOUNCE.map(encodeURIComponent).join("&tr="), { announce: ANNOUNCE });
+    domainTorrent.on("ready", () => setNet(true));
+    domainTorrent.on("wire", onWire);
+    domainTorrent.on("error", () => {});
+  });
 }
 start();
 
