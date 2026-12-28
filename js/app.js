@@ -235,6 +235,8 @@ document.getElementById("addPost").onclick = async () => {
   const title = document.getElementById("postTitle").value.trim();
   if (!title) return;
   const type = document.getElementById("postType").value;
+  const bloque = peutPublier(type);
+  if (bloque) { logMsg("", bloque); return; }
   const desc = document.getElementById("postDesc").value.trim();
   const file = document.getElementById("postFile").files[0];
   let dataUrl = null;
@@ -263,7 +265,9 @@ document.getElementById("addPost").onclick = async () => {
   const post = { id: crypto.randomUUID(), author: profile.id, authorPseudo: profile.pseudo, title, type, desc, dataUrl, mediaUrl, ts: Date.now() };
   posts.push(post);
   await savePosts(posts);
+  await consommerQuota("posts"); if (type === "photo") await consommerQuota("photos"); if (type === "video" || type === "musique") await consommerQuota("videos");
   renderPosts(posts);
+  renderDroits();
   broadcast({ t: "post", post });
   document.getElementById("postTitle").value = "";
   document.getElementById("postDesc").value = "";
@@ -513,11 +517,13 @@ async function boot() {
   await loadSoutiens();
   await loadXP();
   await loadWishes();
+  await loadQuotas();
   renderRanks();
   renderVillageStats();
   renderJournal();
   checkLevelUp(profile.id);
   renderWishes();
+  renderDroits();
   renderVillage();
   renderCandidatures();
   renderRICs();
@@ -638,7 +644,7 @@ function sanctionOf(id) {
 function isReferent(dom) { return isJugeOuPlus(profile.id) && (profile.domaine || "autre") === dom; }
 function isJugeOuPlus(id) {
   const r = roleOf(id);
-  return r === "juge" || r === "maire" || rankOf(id) >= REFERENT_MIN_RANK;
+  return r === "juge" || r === "maire" || droitsOf(id).referent;
 }
 
 function canVote(targetId) {
@@ -870,6 +876,11 @@ function knownMembersCount() { return peers.size + 1; } // approximation P2P : p
 function canHold(role) {
   const def = VILLAGE_ROLES[role];
   if (!def) return false;
+  const d = droitsOf(profile.id);
+  if (role === "artisan" && !d.peutPostuler) return false;
+  if (role === "adjoint" && !d.adjoint) return false;
+  if (role === "juge" && !d.juge) return false;
+  if (role === "maire" && !d.maire) return false;
   const ageOk = (Date.now() - (profile.createdAt || 0)) >= def.minAgeDays * 24 * 3600 * 1000;
   if (rankOf(profile.id) < def.minRank || !ageOk) return false;
   if (def.presenceHours) {
@@ -1314,7 +1325,7 @@ function membresConnusSecteur(g) {
   return Math.max(1, n);
 }
 function canCreerSecteur() {
-  return rankOf(profile.id) >= 3 && (Date.now() - (profile.createdAt || 0)) >= 7 * 86400000;
+  return droitsOf(profile.id).peutFonderSecteur && (Date.now() - (profile.createdAt || 0)) >= 7 * 86400000;
 }
 async function creerSecteur() {
   const nom = document.getElementById("sectNom").value.trim();
@@ -1741,7 +1752,7 @@ let events = {}; // id -> { id, gid, titre, desc, from, ts, cloture, soumissions
 async function loadEvents() { events = (await dbGet("events")) || {}; }
 async function saveEvents() { await dbSet("events", events); }
 function eventsDuSecteur(gid) { return Object.values(events).filter((e) => e.gid === gid); }
-function peutGererEvent(g) { return g.fondateur === profile.id || g.regent === profile.id; }
+function peutGererEvent(g) { return g.fondateur === profile.id || g.regent === profile.id || droitsOf(profile.id).peutCreerEvent; }
 async function creerEvent(gid, titre, desc) {
   const g = secteurs[gid];
   if (!g || !g.membres.includes(profile.id) || !peutGererEvent(g) || !titre) return;
@@ -2250,10 +2261,14 @@ async function saveWishes() { await dbSet("wishes", wishes); }
 async function deposerVoeu() {
   const text = document.getElementById("wishText").value.trim();
   if (!text) return;
+  const bloqueV = peutVoeu();
+  if (bloqueV) { logMsg("", bloqueV); return; }
   const kind = document.getElementById("wishKind").value;
   const w = { id: crypto.randomUUID(), from: profile.id, pseudo: profile.pseudo, kind, text, rune: RUNES[Math.floor(Math.random() * RUNES.length)], ts: Date.now(), benedictions: {}, fleuri: false };
   wishes.push(w);
   await saveWishes();
+  await consommerQuota("voeux");
+  renderDroits();
   broadcast({ t: "wish", wish: w });
   renderWishes();
   document.getElementById("wishText").value = "";
@@ -2264,7 +2279,10 @@ document.getElementById("btnWish").onclick = deposerVoeu;
 async function benir(wishId) {
   const w = wishes.find((x) => x.id === wishId);
   if (!w || w.benedictions[profile.id] || w.from === profile.id) return;
+  const bloqueB = peutBenir();
+  if (bloqueB) { logMsg("", bloqueB); return; }
   w.benedictions[profile.id] = Date.now();
+  await consommerQuota("benedictions");
   await saveWishes();
   addXP(profile.id, 3, "bénédiction d'un vœu");
   broadcast({ t: "benediction", wishId, from: profile.id });
@@ -2360,3 +2378,56 @@ function renderWishes() {
     }
   };
 })();
+
+// ================= L20 — Droits du Village : exponentiels dans le jeu, stables hors jeu =================
+// Hors jeu, tout le monde a les MÊMES limites de contenu (pas de punition au début) :
+//   10 publications/jour, 5 photos/jour, 3 vidéos/jour — identiques pour novice comme pour légende.
+// Dans le jeu, les droits croissent avec le grade (exponentiel) :
+//   vœux/jour = grade+1 · bénédictions/jour = grade+1 · fonder un secteur dès padawan ·
+//   postuler dès padawan · adjoint dès compagnon · juge dès sage · maire dès étoile · référent dès étoile.
+const QUOTAS = { posts: 10, photos: 5, videos: 3 }; // identiques pour tous, hors jeu
+function droitsOf(id) {
+  const r = rankOf(id);
+  return {
+    grade: r,
+    voeuxJour: r + 1,
+    benedictionsJour: Math.max(1, r),
+    peutFonderSecteur: r >= 1,
+    peutPostuler: r >= 1,
+    peutCreerEvent: r >= 1,
+    adjoint: r >= 2, juge: r >= 5, maire: r >= 6, referent: r >= 6, revoquer: r >= 6,
+  };
+}
+// quotas journaliers locaux
+let quotas = {};
+async function loadQuotas() { quotas = (await dbGet("quotas")) || {}; }
+async function saveQuotas() { await dbSet("quotas", quotas); }
+function jourKey() { return new Date().toISOString().slice(0, 10); }
+function quotaAujourdhui(kind) {
+  if (quotas.day !== jourKey()) quotas = { day: jourKey(), posts: 0, photos: 0, videos: 0, voeux: 0, benedictions: 0 };
+  return quotas[kind] || 0;
+}
+async function consommerQuota(kind) { quotas[kind] = quotaAujourdhui(kind) + 1; await saveQuotas(); }
+function peutPublier(type) {
+  if (quotaAujourdhui("posts") >= QUOTAS.posts) return "✋ Doucement ! Limite de " + QUOTAS.posts + " publications/jour atteinte (pareil pour tout le monde) — reviens demain 🌅";
+  if (type === "photo" && quotaAujourdhui("photos") >= QUOTAS.photos) return "✋ " + QUOTAS.photos + " photos/jour max (même limite pour tous) — demain on repart !";
+  if ((type === "video" || type === "musique") && quotaAujourdhui("videos") >= QUOTAS.videos) return "✋ " + QUOTAS.videos + " vidéos/musiques/jour max (même limite pour tous) — demain !";
+  return null;
+}
+function peutVoeu() {
+  const d = droitsOf(profile.id);
+  if (quotaAujourdhui("voeux") >= d.voeuxJour) return `🌳 Limite de ${d.voeuxJour} vœu(x)/jour atteinte à ton grade « ${RANKS[d.grade]} » — elle grandit avec tes grades !`;
+  return null;
+}
+function peutBenir() {
+  const d = droitsOf(profile.id);
+  if (quotaAujourdhui("benedictions") >= d.benedictionsJour) return `✨ ${d.benedictionsJour} bénédiction(s)/jour max à ton grade — reviens demain pour bénir encore.`;
+  return null;
+}
+// affichage des droits (sans jamais révéler les points)
+function renderDroits() {
+  const el = document.getElementById("droitsHint");
+  if (!el) return;
+  const d = droitsOf(profile.id);
+  el.textContent = `⚖️ Tes droits — grade « ${RANKS[d.grade]} » : ${QUOTAS.posts} publications/jour (${QUOTAS.photos} photos, ${QUOTAS.videos} vidéos — pareil pour tous) · 🌳 ${d.voeuxJour} vœu(x)/jour · ✨ ${d.benedictionsJour} bénédiction(s)/jour${d.peutFonderSecteur ? " · 🏰 fonder un secteur" : ""}${d.referent ? " · ⭐ référent (exils)" : ""}`;
+}
