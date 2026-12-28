@@ -1711,13 +1711,23 @@ document.getElementById("searchInput").addEventListener("input", (e) => {
 });
 
 // ---- Thème clair / sombre ----
+const THEMES = [
+  { id: "dark",   icon: "🌌", label: "Nuit (bleu indigo)" },
+  { id: "sunset", icon: "🌆", label: "Crépuscule (rose/violet)" },
+  { id: "light",  icon: "☀️", label: "Clair" },
+];
 function applyTheme() {
-  const light = profile.theme === "light";
-  document.body.classList.toggle("light", light);
-  document.getElementById("btnTheme").textContent = light ? "☀️" : "🌙";
+  const t = (profile.theme && THEMES.some((x) => x.id === profile.theme)) ? profile.theme : "dark";
+  document.body.classList.toggle("light", t === "light");
+  document.body.classList.toggle("sunset", t === "sunset");
+  const meta = THEMES.find((x) => x.id === t);
+  const btn = document.getElementById("btnTheme");
+  btn.textContent = meta.icon;
+  btn.title = "Thème : " + meta.label + " (cliquer pour changer)";
 }
 document.getElementById("btnTheme").onclick = async () => {
-  profile.theme = profile.theme === "light" ? "dark" : "light";
+  const cur = THEMES.findIndex((x) => x.id === (profile.theme || "dark"));
+  profile.theme = THEMES[(cur + 1) % THEMES.length].id;
   await dbSet("profile", profile);
   applyTheme();
 };
