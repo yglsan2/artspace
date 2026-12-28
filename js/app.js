@@ -432,7 +432,9 @@ async function boot() {
   await loadExilDecisions();
   await loadVillage();
   await loadSecteurs();
+  await loadEvents();
   renderRanks();
+  renderVillageStats();
   renderVillage();
   renderCandidatures();
   renderRICs();
@@ -598,7 +600,7 @@ function renderRanks() {
     const referent = r >= REFERENT_MIN_RANK ? " ⭐ référent·e" : "";
     const roleDef = VILLAGE_ROLES[roleOf(id)];
     const li = document.createElement("li");
-    li.innerHTML = `<span class="rank r${r}">${RANKS[r]}</span> <strong>${esc(p.pseudo || id)}</strong> — ${esc(dom)} — réputation ${s} (${parrainagesActifs(id)} parrainage(s), ${signalementsActifs(id)} signalement(s)) — ${roleDef.icon} ${roleDef.name}${referent}${sanc ? ` — ⚠️ <strong>${sanc}</strong>` : ""}`;
+    li.innerHTML = `<span class="rank r${r}">${RANKS[r]}</span> <strong>${esc(p.pseudo || id)}</strong> — ${esc(dom)} — réputation ${s} (${parrainagesActifs(id)} parrainage(s), ${signalementsActifs(id)} signalement(s)) — ${roleDef.icon} ${roleDef.name}${referent}${sanc ? ` — ⚠️ <strong>${sanc}</strong>` : ""}${p.bio ? `<br><span class="hint">${esc(p.bio)}</span>` : ""}`;
     if (sanc) li.classList.add("warn-flag");
     ul.appendChild(li);
     if (id !== profile.id) {
@@ -1368,6 +1370,49 @@ function renderSecteurs() {
       row.appendChild(bJ);
     }
     li.appendChild(row);
+    // messagerie de groupe du secteur (membres uniquement)
+    if (suisMembre) {
+      const mrow = document.createElement("div");
+      mrow.className = "row";
+      const minp = document.createElement("input");
+      minp.placeholder = "Message au secteur « " + g.nom + " »…"; minp.maxLength = 500;
+      const mb = document.createElement("button");
+      mb.textContent = "📣"; mb.style.padding = "3px 8px";
+      mb.onclick = () => { envoyerMsgSecteur(g.id, minp.value.trim()); minp.value = ""; };
+      mrow.appendChild(minp); mrow.appendChild(mb);
+      li.appendChild(mrow);
+    }
+    // événements (défis) du secteur
+    for (const e of eventsDuSecteur(g.id)) {
+      const ev = document.createElement("div");
+      ev.className = "hint";
+      const clot = Math.max(0, Math.round((e.cloture - Date.now()) / 86400000));
+      ev.innerHTML = `🎯 <strong>${esc(e.titre)}</strong> — ${esc(e.desc || "")} (${e.soumissions.length} soumission(s), ${cl} j restants)`;
+      if (suisMembre && Date.now() < e.cloture) {
+        const srow = document.createElement("div");
+        srow.className = "row";
+        const sel = document.createElement("select");
+        sel.innerHTML = '<option value="">— choisir une de mes créations —</option>';
+        (async () => { const posts = (await dbGet("posts")) || []; for (const p of posts.filter((x) => x.author === profile.id)) { const o = document.createElement("option"); o.value = p.id; o.textContent = p.title; sel.appendChild(o); } })();
+        const sb = document.createElement("button");
+        sb.textContent = "Soumettre"; sb.style.padding = "3px 8px";
+        sb.onclick = () => { if (sel.value) soumettreEvent(e.id, sel.value); };
+        srow.appendChild(sel); srow.appendChild(sb);
+        ev.appendChild(srow);
+      }
+      li.appendChild(ev);
+    }
+    if (suisMembre && peutGererEvent(g)) {
+      const erow = document.createElement("div");
+      erow.className = "row";
+      const ei = document.createElement("input");
+      ei.placeholder = "Titre du défi…"; ei.maxLength = 60;
+      const eb = document.createElement("button");
+      eb.textContent = "🎯 Créer un événement"; eb.style.padding = "3px 8px";
+      eb.onclick = () => { if (ei.value.trim()) creerEvent(g.id, ei.value.trim(), ""); };
+      erow.appendChild(ei); erow.appendChild(eb);
+      li.appendChild(erow);
+    }
     // candidatures en cours
     for (const c of Object.values(g.candidatures)) {
       const sub = document.createElement("div");
@@ -1581,3 +1626,65 @@ async function addComment(postId, text) {
     }
   };
 })();
+
+// ================= L11 — Engagement : événements de secteur, messagerie de groupe, statistiques =================
+// Événements (défis) de secteur : créés par le fondateur ou le Régent, soumissions des membres.
+let events = {}; // id -> { id, gid, titre, desc, from, ts, cloture, soumissions: [{postId, from, ts}] }
+async function loadEvents() { events = (await dbGet("events")) || {}; }
+async function saveEvents() { await dbSet("events", events); }
+function eventsDuSecteur(gid) { return Object.values(events).filter((e) => e.gid === gid); }
+function peutGererEvent(g) { return g.fondateur === profile.id || g.regent === profile.id; }
+async function creerEvent(gid, titre, desc) {
+  const g = secteurs[gid];
+  if (!g || !g.membres.includes(profile.id) || !peutGererEvent(g) || !titre) return;
+  const e = { id: crypto.randomUUID().slice(0, 8), gid, titre, desc, from: profile.id, ts: Date.now(), cloture: Date.now() + 7 * 86400000, soumissions: [] };
+  events[e.id] = e;
+  await saveEvents();
+  broadcast({ t: "event", event: e });
+  renderSecteurs();
+}
+async function soumettreEvent(eid, postId) {
+  const e = events[eid];
+  if (!e || Date.now() > e.cloture) return;
+  const g = secteurs[e.gid];
+  if (!g || !g.membres.includes(profile.id)) return;
+  const posts = (await dbGet("posts")) || [];
+  const p = posts.find((x) => x.id === postId);
+  if (!p || p.author !== profile.id) return;
+  if (e.soumissions.find((s) => s.postId === postId)) return;
+  e.soumissions.push({ postId, from: profile.id, ts: Date.now() });
+  await saveEvents();
+  broadcast({ t: "event", event: e });
+  renderSecteurs();
+}
+// Messagerie de groupe d'un secteur (relayée à tous les membres du swarm)
+async function envoyerMsgSecteur(gid, text) {
+  if (!text) return;
+  broadcast({ t: "sectMsg", gid, text, from: profile.id, pseudo: profile.pseudo, ts: Date.now() });
+  logMsg("secteur " + gid, text, true);
+}
+// Statistiques du village (carte Village)
+function renderVillageStats() {
+  const el = document.getElementById("villageStats");
+  if (!el) return;
+  const cands = Object.values(village.candidatures).length;
+  const rics = Object.values(village.rics || {}).filter((r) => !r.clos).length;
+  el.textContent = `📊 ${peers.size} pair(s) connectés · ${cands} candidature(s) en cours · ${rics} RIC ouvert(s) · ${Object.keys(secteurs).length} secteur(s) connus`;
+}
+(function extendOnMsgEvents() {
+  const prev = window.__artspaceOnMsg;
+  window.__artspaceOnMsg = (m) => {
+    if (prev) prev(m);
+    if (m.t === "event") {
+      if (!events[m.event.id] || JSON.stringify(events[m.event.id]) !== JSON.stringify(m.event)) {
+        events[m.event.id] = m.event;
+        saveEvents().then(renderSecteurs);
+        notif("secteursCard");
+      }
+    } else if (m.t === "sectMsg") {
+      const g = secteurs[m.gid];
+      if (g && g.membres.includes(profile.id)) { logMsg("secteur « " + g.nom + " » @" + m.from, m.text, false); notif("secteursCard"); }
+    }
+  };
+})();
+setInterval(renderVillageStats, 15000);
