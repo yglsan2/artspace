@@ -139,6 +139,7 @@ async function loadPosts() {
   renderPosts(posts);
 }
 async function savePosts(posts) { await dbSet("posts", posts); }
+const REACTIONS = ["👍", "❤️", "👏"];
 function renderPosts(posts) {
   const ul = document.getElementById("postList");
   ul.innerHTML = "";
@@ -151,15 +152,45 @@ function renderPosts(posts) {
       continue;
     }
     const sanc = sanctionOf(p.author);
-    li.innerHTML = `<strong>${esc(p.title)}</strong> <span class="badge">${esc(p.type)}</span> <span class="hint">par @${esc(p.author)}</span>${sanc ? ` <span class="warn-flag badge">⚠️ ${sanc}</span>` : ""}<br>${esc(p.desc)}`;
+    li.innerHTML = `<strong>${esc(p.title)}</strong> <span class="badge">${esc(p.type)}</span> <span class="hint">par @${esc(p.author)}${p.remote ? " (pair)" : ""}</span>${sanc ? ` <span class="warn-flag badge">⚠️ ${sanc}</span>` : ""}<br>${esc(p.desc)}`;
     if (p.dataUrl) {
       const tag = p.type === "video" ? "video" : p.type === "musique" ? "audio" : "img";
       const media = `<${tag} class="media" controls src="${p.dataUrl}"></${tag}>`;
-      // quarantaine : le média n'est affiché qu'au clic (déplié à la demande)
-      li.innerHTML += (sanc === "quarantaine")
-        ? `<details><summary>🚩 contenu en quarantaine — afficher</summary>${media}</details>`
+      // quarantaine/sourdine : le média n'est affiché qu'au clic (lecture seule / validation)
+      li.innerHTML += (sanc === "quarantaine" || sanc === "sourdine")
+        ? `<details><summary>🚩 contenu en ${sanc} — afficher</summary>${media}</details>`
         : media;
     }
+    // réactions
+    const r = reactions[p.id] || {};
+    const row = document.createElement("div");
+    row.className = "row";
+    for (const kind of REACTIONS) {
+      const n = Object.keys(r[kind] || {}).length;
+      const b = document.createElement("button");
+      b.textContent = `${kind} ${n}`;
+      b.style.padding = "3px 8px"; b.style.fontSize = "0.75rem";
+      b.onclick = () => react(p.id, kind);
+      row.appendChild(b);
+    }
+    li.appendChild(row);
+    // commentaires
+    const cl = comments[p.id] || [];
+    if (cl.length) {
+      const box = document.createElement("div");
+      box.className = "hint";
+      for (const c of cl) box.innerHTML += `<div>💬 <strong>@${esc(c.from)}</strong> : ${esc(c.text)}</div>`;
+      li.appendChild(box);
+    }
+    const crow = document.createElement("div");
+    crow.className = "row";
+    const inp = document.createElement("input");
+    inp.placeholder = "Commenter…"; inp.maxLength = 300;
+    const cb = document.createElement("button");
+    cb.textContent = "💬"; cb.style.padding = "3px 8px";
+    cb.onclick = () => { if (inp.value.trim()) addComment(p.id, inp.value.trim()); };
+    crow.appendChild(inp); crow.appendChild(cb);
+    li.appendChild(crow);
     ul.appendChild(li);
   }
 }
@@ -394,6 +425,7 @@ async function boot() {
   document.getElementById("btnLogout").style.display = "inline-block";
   await loadProfile();
   await loadPosts();
+  await loadSocial();
   await loadInteractions();
   await loadVotes();
   await loadExcluded();
@@ -1506,3 +1538,46 @@ function showOnboarding() {
     logMsg("", "🎉 Bienvenue, " + pseudo + " ! Tu es membre de : " + profile.villages.join(", ") + " (principal : " + profile.domaine + ").");
   };
 }
+
+// ================= L10 — Fil public social : réactions & commentaires (signés, répliqués P2P) =================
+let reactions = {}; // postId -> { kind: { userId: ts } }
+let comments = {};  // postId -> [{ id, postId, from, text, ts }]
+async function loadSocial() {
+  reactions = (await dbGet("reactions")) || {};
+  comments = (await dbGet("comments")) || {};
+}
+async function saveSocial() { await dbSet("reactions", reactions); await dbSet("comments", comments); }
+function react(postId, kind) {
+  const r = reactions[postId] = reactions[postId] || {};
+  const k = r[kind] = r[kind] || {};
+  k[profile.id] = Date.now();
+  saveSocial().then(async () => renderPosts((await dbGet("posts")) || []));
+  broadcast({ t: "react", postId, kind, from: profile.id, ts: Date.now() });
+}
+async function addComment(postId, text) {
+  const c = { id: crypto.randomUUID(), postId, from: profile.id, text, ts: Date.now() };
+  (comments[postId] = comments[postId] || []).push(c);
+  await saveSocial();
+  const posts = (await dbGet("posts")) || [];
+  renderPosts(posts);
+  broadcast({ t: "comment", comment: c });
+  notif("postsCard");
+}
+(function extendOnMsgSocial() {
+  const prev = window.__artspaceOnMsg;
+  window.__artspaceOnMsg = (m) => {
+    if (prev) prev(m);
+    if (m.t === "react") {
+      const r = reactions[m.postId] = reactions[m.postId] || {};
+      const k = r[m.kind] = r[m.kind] || {};
+      if (!k[m.from]) { k[m.from] = m.ts || Date.now(); saveSocial().then(async () => { const posts = (await dbGet("posts")) || []; renderPosts(posts); }); }
+    } else if (m.t === "comment") {
+      const list = comments[m.comment.postId] = comments[m.comment.postId] || [];
+      if (!list.find((c) => c.id === m.comment.id)) {
+        list.push(m.comment);
+        saveSocial().then(async () => { const posts = (await dbGet("posts")) || []; renderPosts(posts); });
+        notif("postsCard");
+      }
+    }
+  };
+})();
