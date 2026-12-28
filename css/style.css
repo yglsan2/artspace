@@ -5,36 +5,36 @@
 * { box-sizing: border-box; }
 
 :root, body {
-  /* Thème principal « Nuit » : dominante indigo / cyan, neutre et lisible */
-  --bg: #0a1022;
-  --bg-soft: #101a36;
-  --card: rgba(255, 255, 255, 0.045);
-  --card-solid: #131c38;
+  /* Thème principal « Nuit » : aurora indigo / violet / cyan sur bleu nuit profond */
+  --bg: #070b18;
+  --bg-soft: #0e1530;
+  --card: rgba(255, 255, 255, 0.05);
+  --card-solid: #101736;
   --border: rgba(255, 255, 255, 0.09);
-  --border-strong: rgba(255, 255, 255, 0.17);
-  --text: #e9eefb;
-  --text-dim: #93a0c2;
-  --accent: #6366f1;        /* indigo */
-  --accent-2: #22d3ee;      /* cyan */
-  --accent-3: #38bdf8;      /* sky */
+  --border-strong: rgba(255, 255, 255, 0.18);
+  --text: #edf1fd;
+  --text-dim: #97a3c6;
+  --accent: #818cf8;        /* indigo clair */
+  --accent-2: #a78bfa;      /* violet */
+  --accent-3: #22d3ee;      /* cyan */
   --accent-ink: #ffffff;
-  --link: #a5b4fc;
-  --danger: #f43f5e;
+  --link: #b3bffa;
+  --danger: #fb7185;
   --ok: #34d399;
-  --input-bg: rgba(255, 255, 255, 0.05);
-  --shadow: 0 10px 30px rgba(0, 0, 0, 0.4);
+  --input-bg: rgba(255, 255, 255, 0.06);
+  --shadow: 0 12px 34px rgba(0, 0, 0, 0.5);
   --radius: 16px;
   --radius-sm: 10px;
-  --grad: linear-gradient(135deg, var(--accent), var(--accent-2) 60%, var(--accent-3));
+  --grad: linear-gradient(135deg, var(--accent), var(--accent-2) 55%, var(--accent-3));
 }
 
 body {
   margin: 0;
   font-family: "Segoe UI", system-ui, -apple-system, "Helvetica Neue", sans-serif;
   background:
-    radial-gradient(1200px 600px at 85% -10%, rgba(99, 102, 241, 0.20), transparent 60%),
-    radial-gradient(900px 500px at -10% 30%, rgba(34, 211, 238, 0.10), transparent 55%),
-    radial-gradient(700px 500px at 50% 110%, rgba(56, 189, 248, 0.07), transparent 60%),
+    radial-gradient(1100px 550px at 80% -10%, rgba(129, 140, 248, 0.28), transparent 62%),
+    radial-gradient(900px 520px at -12% 28%, rgba(34, 211, 238, 0.14), transparent 58%),
+    radial-gradient(800px 520px at 45% 112%, rgba(167, 139, 250, 0.12), transparent 60%),
     var(--bg);
   color: var(--text);
   line-height: 1.5;
@@ -62,6 +62,55 @@ body.sunset {
     radial-gradient(1200px 600px at 85% -10%, rgba(139, 92, 246, 0.22), transparent 60%),
     radial-gradient(900px 500px at -10% 30%, rgba(236, 72, 153, 0.12), transparent 55%),
     radial-gradient(700px 500px at 50% 110%, rgba(245, 158, 11, 0.08), transparent 60%),
+    var(--bg);
+}
+
+
+/* Thème « Océan » : bleu profond / cyan électrique */
+body.ocean {
+  --bg: #04101f; --bg-soft: #0a1d33; --card: rgba(255,255,255,0.05); --card-solid: #0b2038;
+  --border: rgba(255,255,255,0.09); --border-strong: rgba(255,255,255,0.18);
+  --text: #e8f4ff; --text-dim: #8fb0cc;
+  --accent: #0ea5e9; --accent-2: #38bdf8; --accent-3: #6366f1; --accent-ink: #ffffff;
+  --link: #7dd3fc; --input-bg: rgba(255,255,255,0.06);
+  --shadow: 0 12px 34px rgba(0,0,0,0.5);
+  --grad: linear-gradient(135deg, var(--accent), var(--accent-2) 55%, var(--accent-3));
+  background:
+    radial-gradient(1100px 550px at 80% -10%, rgba(14,165,233,0.26), transparent 62%),
+    radial-gradient(900px 520px at -12% 28%, rgba(56,189,248,0.14), transparent 58%),
+    radial-gradient(800px 520px at 45% 112%, rgba(99,102,241,0.14), transparent 60%),
+    var(--bg);
+}
+
+/* Thème « Aurore » : vert émeraude / menthe sur nuit profonde */
+body.aurore {
+  --bg: #05130e; --bg-soft: #0a241c; --card: rgba(255,255,255,0.05); --card-solid: #0a2019;
+  --border: rgba(255,255,255,0.09); --border-strong: rgba(255,255,255,0.18);
+  --text: #eafaf2; --text-dim: #8fc4ab;
+  --accent: #10b981; --accent-2: #2dd4bf; --accent-3: #a3e635; --accent-ink: #04140d;
+  --link: #6ee7b7; --input-bg: rgba(255,255,255,0.06);
+  --shadow: 0 12px 34px rgba(0,0,0,0.5);
+  --grad: linear-gradient(135deg, var(--accent), var(--accent-2) 55%, var(--accent-3));
+  background:
+    radial-gradient(1100px 550px at 80% -10%, rgba(16,185,129,0.24), transparent 62%),
+    radial-gradient(900px 520px at -12% 28%, rgba(45,212,191,0.14), transparent 58%),
+    radial-gradient(800px 520px at 45% 112%, rgba(163,230,53,0.10), transparent 60%),
+    var(--bg);
+}
+
+/* Thème « Sable » : ambre / cuivre chaud sur brun profond */
+body.sable {
+  --bg: #171009; --bg-soft: #2a1d10; --card: rgba(255,255,255,0.05); --card-solid: #241809;
+  --border: rgba(255,255,255,0.10); --border-strong: rgba(255,255,255,0.20);
+  --text: #fdf3e7; --text-dim: #c9ab84;
+  --accent: #f59e0b; --accent-2: #fb923c; --accent-3: #f43f5e; --accent-ink: #1c0f02;
+  --link: #fcd34d; --input-bg: rgba(255,255,255,0.06);
+  --shadow: 0 12px 34px rgba(0,0,0,0.5);
+  --grad: linear-gradient(135deg, var(--accent), var(--accent-2) 55%, var(--accent-3));
+  background:
+    radial-gradient(1100px 550px at 80% -10%, rgba(245,158,11,0.24), transparent 62%),
+    radial-gradient(900px 520px at -12% 28%, rgba(251,146,60,0.14), transparent 58%),
+    radial-gradient(800px 520px at 45% 112%, rgba(244,63,94,0.10), transparent 60%),
     var(--bg);
 }
 
@@ -274,6 +323,27 @@ button.danger { background: linear-gradient(135deg, var(--danger), #be123c); }
 .lore { font-size: 0.82rem; color: var(--text-dim); border: 1px dashed rgba(52, 211, 153, 0.4); border-radius: var(--radius-sm); padding: 9px 12px; }
 .lore summary { cursor: pointer; color: var(--ok); font-weight: 700; }
 .lore p { margin: 6px 0; line-height: 1.5; }
+
+/* ---------- Fontaine des vœux (dons) ---------- */
+.fountain {
+  margin-top: 6px; text-align: center;
+  border: 1px dashed color-mix(in srgb, var(--accent-3) 55%, transparent);
+  border-radius: var(--radius-sm);
+  padding: 12px;
+  background: radial-gradient(120px 40px at 50% 0%, color-mix(in srgb, var(--accent-3) 22%, transparent), transparent 75%), var(--input-bg);
+  display: flex; flex-direction: column; gap: 6px; align-items: center;
+}
+.fountain-head {
+  font-weight: 800; font-size: 0.95rem;
+  background: var(--grad); -webkit-background-clip: text; background-clip: text; color: transparent;
+  animation: fountainGlow 3s ease-in-out infinite;
+}
+@keyframes fountainGlow {
+  0%, 100% { filter: brightness(1); }
+  50% { filter: brightness(1.35); }
+}
+.fountain .hint { max-width: 340px; }
+.fountain button { flex: none; }
 
 /* ---------- Album ---------- */
 .album-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 10px; }

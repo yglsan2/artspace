@@ -277,6 +277,16 @@ document.getElementById("addPost").onclick = async () => {
 };
 
 
+// ---------- Fontaine des vœux : lien de don ----------
+const DON_URL_DEFAUT = "https://www.tipeee.com/artspace";
+function urlDeDon() {
+  const l = (profile.liens || []).find((x) => /tipeee|ko-fi|kofi|paypal|liberapay|donate/i.test((x.label || "") + " " + (x.url || "")));
+  return (l && l.url) || DON_URL_DEFAUT;
+}
+document.getElementById("btnDonate").onclick = () => {
+  window.open(urlDeDon(), "_blank", "noopener");
+};
+
 // ================= SYNC SERVEUR (Render) — miroir persistant du fil =================
 let srvUp = false;
 async function apiFetch(path, opts, timeoutMs) {
@@ -1712,22 +1722,23 @@ document.getElementById("searchInput").addEventListener("input", (e) => {
 
 // ---- Thème clair / sombre ----
 const THEMES = [
-  { id: "light",  icon: "☀️", label: "Clair" },
-  { id: "dark",   icon: "🌌", label: "Nuit (bleu indigo)" },
-  { id: "sunset", icon: "🌆", label: "Crépuscule (rose/violet)" },
+  { id: "dark",   cls: "",        label: "🌌 Nuit" },
+  { id: "ocean",  cls: "ocean",   label: "🌊 Océan" },
+  { id: "aurore", cls: "aurore",  label: "🌿 Aurore" },
+  { id: "sable",  cls: "sable",   label: "🏜️ Sable" },
+  { id: "sunset", cls: "sunset",  label: "🌆 Crépuscule" },
+  { id: "light",  cls: "light",   label: "☀️ Clair" },
 ];
+const THEME_CLASSES = ["light", "sunset", "ocean", "aurore", "sable"];
 function applyTheme() {
-  const t = (profile.theme && THEMES.some((x) => x.id === profile.theme)) ? profile.theme : "light";
-  document.body.classList.toggle("light", t === "light");
-  document.body.classList.toggle("sunset", t === "sunset");
-  const meta = THEMES.find((x) => x.id === t);
-  const btn = document.getElementById("btnTheme");
-  btn.textContent = meta.icon;
-  btn.title = "Thème : " + meta.label + " (cliquer pour changer)";
+  const t = (profile.theme && THEMES.some((x) => x.id === profile.theme)) ? profile.theme : "dark";
+  const cur = THEMES.find((x) => x.id === t);
+  for (const c of THEME_CLASSES) document.body.classList.toggle(c, cur.cls === c);
+  const sel = document.getElementById("themeSelect");
+  if (sel) sel.value = t;
 }
-document.getElementById("btnTheme").onclick = async () => {
-  const cur = THEMES.findIndex((x) => x.id === (profile.theme || "light"));
-  profile.theme = THEMES[(cur + 1) % THEMES.length].id;
+document.getElementById("themeSelect").onchange = async (e) => {
+  profile.theme = e.target.value;
   await dbSet("profile", profile);
   applyTheme();
 };
