@@ -1,0 +1,14 @@
+name = "artspace-api"
+main = "worker.js"
+compatibility_date = "2026-01-01"
+
+# Base D1 (SQLite persistante, 5 Go gratuits, 5M lectures/jour)
+[[d1_databases]]
+binding = "DB"
+database_name = "artspace-db"
+database_id = "REMPLACER_APRES_CREATION"   # obtenez-le via : npx wrangler d1 create artspace-db
+
+# Bucket R2 (10 Go gratuits, egress nul)
+[[r2_buckets]]
+binding = "MEDIA"
+bucket_name = "artspace-media"

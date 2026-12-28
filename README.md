@@ -63,17 +63,31 @@ Côté client : renseigne l'« URL de l'API serveur » dans ton profil — les m
 
 Le front est statique : active **Settings → Pages → Deploy from a branch → main / (root)** sur le dépôt, puis ouvre `https://yglsan2.github.io/artspace/`.
 
-## ☁️ Serveur de persistance gratuit (Render) — optionnel mais recommandé
+## ☁️ Serveur de persistance gratuit et permanent (Cloudflare D1 + R2)
 
 Le site fonctionne **entièrement sans serveur** (P2P + stockage local). Pour ajouter
-**médias persistants, commentaires persistants, recherche globale et un miroir du fil** gratuitement :
+**médias persistants, commentaires persistants, recherche globale et un miroir du fil** :
 
-1. Crée un compte sur [render.com](https://render.com) (gratuit).
-2. « New + → Blueprint » et pointe vers ce dépôt : le fichier `render.yaml` déploie
-   automatiquement le serveur Django (tier gratuit — il **dort après 15 min d'inactivité**).
-3. Récupère l'URL fournie (ex. `https://artspace-server.onrender.com`).
-4. Dans ArtSpace → réglages, colle cette URL dans **« URL de l'API serveur »**.
+- **Gratuit et vraiment persistant** : Cloudflare Workers + D1 (SQLite, 5 Go, 5M lectures/jour)
+  + R2 (10 Go de médias, **egress nul**). **Jamais endormi, jamais effacé**, pas de carte bancaire.
+- Le code de l'API est dans `worker/` (`worker.js` + `wrangler.toml` + `schema.sql`) —
+  même contrat d'API que le serveur Django de `server/`.
 
-La topbar affiche alors ☁️ *serveur éveillé* ou 💤 *serveur dort (P2P actif)* :
-quand Render dort, l'app bascule automatiquement en P2P pur, sans perte de fonctionnalité :
-à son réveil, le fil et les commentaires sont resynchronisés automatiquement.
+Déploiement en 3 commandes (gratuit, compte Cloudflare sans carte) :
+
+```bash
+cd worker
+npx wrangler login                      # une seule fois
+npx wrangler d1 create artspace-db       # copier le database_id dans wrangler.toml
+npx wrangler d1 execute artspace-db --file=schema.sql
+npx wrangler r2 bucket create artspace-media
+npx wrangler deploy
+```
+
+Puis dans ArtSpace → réglages, colle l'URL du Worker (ex. `https://artspace-api.<ton-compte>.workers.dev`)
+dans **« URL de l'API serveur »**. La topbar affiche ☁️ *serveur éveillé* (toujours le cas ici)
+et resynchronise automatiquement le fil, les commentaires et les médias.
+
+Alternative si tu préfères garder le Django existant : une VM **Oracle Cloud Always Free**
+(2 OCPU / 12 Go RAM / 200 Go de disque, gratuit à vie — carte bancaire exigée à l'inscription)
+en faisant tourner `server/` avec gunicorn + SQLite.
