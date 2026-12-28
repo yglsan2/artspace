@@ -59,3 +59,10 @@ def support(request):
     except Exception:
         pass  # le message est conservé en base même si SMTP n'est pas configuré
     return Response({"ok": True, "id": m.id})
+
+# ---- Le site lui-même est servi par Django ----
+from django.shortcuts import render
+def home(request):
+    return render(request, "index.html")
+def charte(request):
+    return render(request, "charte.html")

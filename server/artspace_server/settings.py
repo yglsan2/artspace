@@ -22,5 +22,14 @@ MEDIA_ROOT = os.path.join(BASE_DIR, "media")
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 REST_FRAMEWORK = {"DEFAULT_PARSER_CLASSES": ["rest_framework.parsers.MultiPartParser", "rest_framework.parsers.JSONParser", "rest_framework.parsers.FormParser"]}
 USE_TZ = True
+FRONT_DIR = os.path.dirname(BASE_DIR)  # racine du dépôt (index.html, css/, js/)
+STATIC_URL = "/static/"
+STATICFILES_DIRS = [FRONT_DIR]
+TEMPLATES = [{
+    "BACKEND": "django.template.backends.django.DjangoTemplates",
+    "DIRS": [FRONT_DIR],
+    "APP_DIRS": True,
+    "OPTIONS": {"context_processors": ["django.template.context_processors.request"]},
+}]
 SUPPORT_EMAIL = os.environ.get("SUPPORT_EMAIL", "support@artspace.example")
 EMAIL_BACKEND = os.environ.get("EMAIL_BACKEND", "django.core.mail.backends.console.EmailBackend")

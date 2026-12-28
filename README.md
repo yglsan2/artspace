@@ -32,6 +32,19 @@ Serveur Django/DRF prévu en couche optionnelle (recherche globale, médias lour
 
 Code réutilisé sous licence libre : WebTorrent (MIT).
 
+## Lancer le site avec Django (serveur principal)
+
+Le site complet est servi par Django :
+
+```bash
+cd server
+pip install -r requirements.txt
+python manage.py migrate
+python manage.py runserver   # → http://127.0.0.1:8000/  (front + API + médias)
+```
+
+En production : `gunicorn artspace_server.wsgi` derrière nginx, avec `DJANGO_DEBUG=0` et `DJANGO_SECRET_KEY`.
+
 ## Couche serveur optionnelle (L7) — gros médias & recherche globale
 
 Le cœur d'ArtSpace est 100 % P2P (aucun serveur requis). Si tu veux héberger les **gros médias** (> 8 Mo) et une **recherche globale** inter-swarms, un petit serveur Django/DRF est fourni dans `server/` :
