@@ -116,7 +116,27 @@ async function dbSet(key, val) {
 }
 
 // ---- Profil (multi-villages : jusqu'à 5, un seul village principal avec responsabilités) ----
-const DOMAINES = ["photo", "dessin", "musique", "video", "autre"];
+// Villages d'ArtSpace : identifiants stables (ids) + identités fun (affichage)
+const DOMAINES = [
+  { id: "photo",    icon: "📷", name: "L'Œil du Cyclope",       tag: "Voir le monde en un seul clic." },
+  { id: "dessin",   icon: "✏️", name: "Les Griffonneurs",        tag: "L'esquisse avant le chef-d'œuvre." },
+  { id: "peinture", icon: "🖌️", name: "Les Barbouilleurs",       tag: "La couleur qui met le bazar (joliment)." },
+  { id: "musique",  icon: "🎵", name: "La Fanfare Électrique",   tag: "Le son qui fait lever les foules." },
+  { id: "video",    icon: "🎬", name: "Le Studio Clandestin",    tag: "Action ! (avec toujours un plan B)" },
+  { id: "autre",    icon: "✨", name: "Les Inclassables",        tag: "Trop créatif pour une seule case." },
+];
+function domaineDef(id) { return DOMAINES.find((d) => d.id === id) || DOMAINES[DOMAINES.length - 1]; }
+function domaineLabel(id) { const d = domaineDef(id); return d.icon + " " + d.name; }
+function domaineTags(ids) { return (ids || []).map((d) => domaineLabel(d)).join(", "); }
+// remplit les listes déroulantes des villages avec les identités
+(function remplirListesVillages() {
+  const opts = DOMAINES.map((d) => `<option value="${d.id}">${d.icon} ${d.name} — ${d.tag}</option>`).join("");
+  const v = document.getElementById("villages"); if (v) v.innerHTML = opts;
+  const d = document.getElementById("domaine"); if (d) d.innerHTML = opts;
+  const majTag = () => { const el = document.getElementById("domaineTag"); if (el) el.textContent = "🏷️ " + domaineDef(document.getElementById("domaine").value).tag; };
+  if (d) d.addEventListener("change", majTag);
+  window.__majDomaineTag = majTag;
+})();
 let profile = { id: myId, pseudo: "", bio: "", domaine: "photo", villages: ["photo"], createdAt: Date.now() };
 function myVillages() {
   const v = (profile.villages && profile.villages.length ? profile.villages : [profile.domaine || "autre"]).slice(0, 5);
@@ -132,7 +152,8 @@ async function loadProfile() {
   document.getElementById("bio").value = profile.bio;
   const sel = document.getElementById("villages");
   for (const o of sel.options) o.selected = profile.villages.includes(o.value);
-  document.getElementById("domaine").value = profile.domaine || "photo";
+  document.getElementById("domaine").value = domaineDef(profile.domaine).id;
+  if (window.__majDomaineTag) window.__majDomaineTag();
   document.getElementById("apiUrl").value = profile.apiUrl || "";
   document.getElementById("donUrl").value = profile.donUrl || "";
   document.getElementById("statutPro").value = profile.statutPro || "";
@@ -160,7 +181,7 @@ document.getElementById("saveProfile").onclick = async () => {
   if (profile.apiUrl) mirrorProfileToServer(); // publie le profil public sur l'API (recherche globale)
   announce(); // re-publie la présence avec le nouveau profil
   joinVillageLobbies(); // rejoint les swarms des villages choisis
-  logMsg("", "Profil enregistré localement ✓ — villages : " + profile.villages.join(", ") + " (principal : " + profile.domaine + ")");
+  logMsg("", "Profil enregistré localement ✓ — villages : " + domaineTags(profile.villages) + " (principal : " + domaineLabel(profile.domaine) + ")");
 };
 
 // ---- Posts (créations) ----
@@ -460,7 +481,7 @@ function renderPeers() {
   if (!peers.size) { ul.innerHTML = '<li class="empty">Aucun pair pour l\'instant — ouvre un autre onglet/appareil.</li>'; return; }
   for (const [id, p] of peers) {
     const li = document.createElement("li");
-    const pv = (p.profile.villages && p.profile.villages.length ? p.profile.villages : [p.profile.domaine || "?"]).join(", ");
+    const pv = domaineTags(p.profile.villages && p.profile.villages.length ? p.profile.villages : [p.profile.domaine || "?"]);
     li.textContent = `🎨 ${p.profile.pseudo || id} (villages : ${pv}) — @${id}`;
     ul.appendChild(li);
     const o = document.createElement("option");
@@ -1084,7 +1105,7 @@ function renderVillage() {
   const def = VILLAGE_ROLES[r];
   const mine = village.roles[profile.id];
   const heures = Math.floor((profile.presenceMs || 0) / 3600000);
-  me.innerHTML = `Villages : <strong>${esc(myVillages().join(", "))}</strong> (principal : <strong>${esc(profile.domaine || "autre")}</strong>) — Ton rôle : <strong>${def.icon} ${def.name}</strong>${mine ? ` — spécialité « ${esc(mine.specialite)} »` : ""} — ⏱️ présence : ${heures}h`;
+  me.innerHTML = `Villages : <strong>${esc(domaineTags(myVillages()))}</strong> (principal : <strong>${esc(domaineLabel(profile.domaine || "autre"))}</strong>) — Ton rôle : <strong>${def.icon} ${def.name}</strong>${mine ? ` — spécialité « ${esc(mine.specialite)} »` : ""} — ⏱️ présence : ${heures}h`;
   const ul = document.getElementById("roleList");
   ul.innerHTML = "";
   const maireDoms = Object.entries(village.maires);
@@ -1119,7 +1140,7 @@ function renderCandidatures() {
   for (const c of cands) {
     const def = VILLAGE_ROLES[c.role];
     const li = document.createElement("li");
-    li.innerHTML = `📜 <strong>@${esc(c.from)}</strong> postule à ${def.icon} <strong>${def.name}</strong> — domaine « ${esc(c.domaine || "?")} », spécialité « ${esc(c.specialite)} » (${c.votes.pro.length} pour / ${c.votes.contre.length} contre)`;
+    li.innerHTML = `📜 <strong>@${esc(c.from)}</strong> postule à ${def.icon} <strong>${def.name}</strong> — village « ${esc(domaineLabel(c.domaine || "?"))} », spécialité « ${esc(c.specialite)} » (${c.votes.pro.length} pour / ${c.votes.contre.length} contre)`;
     if (canVoteCandidature(c) && !c.votes.pro.includes(profile.id) && !c.votes.contre.includes(profile.id)) {
       const row = document.createElement("div");
       row.className = "row";
@@ -1345,7 +1366,7 @@ function renderRICs() {
     const d = ricDecision(ric);
     const li = document.createElement("li");
     const restant = Math.max(0, Math.round((ric.endsAt - Date.now()) / 3600000));
-    li.innerHTML = `🗳️ RIC contre le Maire <strong>@${esc(ric.target)}</strong> (domaine « ${esc(ric.domaine)} ») — motif : <em>${esc(ric.motif)}</em> — demandeurs : ${esc((ric.demandeurs || []).join(", "))} — ${d.pro} 🚪 / ${d.contre} ✅ (${d.pro}/${d.n} du domaine, révocation à ${d.besoinPro}+ votes « révoquer », soit strictement > ${RIC_REVOKE_PCT}%) — ${ric.clos ? `clos : ${ric.resultat.revoque ? "RÉVOQUÉ 🚪" : "maintenu ✅"}` : `ouvert encore ${restant}h`}`;
+    li.innerHTML = `🗳️ RIC contre le Maire <strong>@${esc(ric.target)}</strong> (village « ${esc(domaineLabel(ric.domaine))} ») — motif : <em>${esc(ric.motif)}</em> — demandeurs : ${esc((ric.demandeurs || []).join(", "))} — ${d.pro} 🚪 / ${d.contre} ✅ (${d.pro}/${d.n} du domaine, révocation à ${d.besoinPro}+ votes « révoquer », soit strictement > ${RIC_REVOKE_PCT}%) — ${ric.clos ? `clos : ${ric.resultat.revoque ? "RÉVOQUÉ 🚪" : "maintenu ✅"}` : `ouvert encore ${restant}h`}`;
     if (ric.clos) li.classList.add("warn-flag");
     if (canVoteRIC(ric) && ric.votes[profile.id] === undefined) {
       const row = document.createElement("div");
@@ -1757,7 +1778,7 @@ function showOnboarding() {
   const overlay = document.getElementById("onboardOverlay");
   const box = document.getElementById("onboardBox");
   overlay.style.display = "flex";
-  const opts = DOMAINES.map((d) => `<option value="${d}">${d}</option>`).join("");
+  const opts = DOMAINES.map((d) => `<option value="${d.id}">${d.icon} ${d.name}</option>`).join("");
   box.innerHTML = `
     <p class="hint">3 étapes pour commencer :</p>
     <input id="obPseudo" placeholder="Ton pseudo d'artiste" maxlength="30">
@@ -1786,7 +1807,7 @@ function showOnboarding() {
     joinVillageLobbies();
     announce();
     renderVillage();
-    logMsg("", "🎉 Bienvenue, " + pseudo + " ! Tu es membre de : " + profile.villages.join(", ") + " (principal : " + profile.domaine + ").");
+    logMsg("", "🎉 Bienvenue, " + pseudo + " ! Tu es membre de : " + domaineTags(profile.villages) + " (principal : " + domaineLabel(profile.domaine) + ").");
   };
 }
 
@@ -2046,7 +2067,7 @@ document.getElementById("searchInput").addEventListener("input", async (e) => {
     ul.innerHTML = "";
     for (const p of j.profiles) {
       const li = document.createElement("li");
-      li.textContent = `🌐 @${p.handle} ${p.pseudo} (${p.domaine}) — ${p.bio || ""}`;
+      li.textContent = `🌐 @${p.handle} ${p.pseudo} (${domaineLabel(p.domaine)}) — ${p.bio || ""}`;
       ul.appendChild(li);
     }
     for (const m of j.media) {
