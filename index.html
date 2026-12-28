@@ -38,6 +38,13 @@
 <main class="grid-timeblock">
   <section class="card" id="profilCard">
     <h2>Mon profil</h2>
+    <div class="row" style="align-items:center">
+      <img id="avatarPreview" src="" alt="" style="width:52px;height:52px;border-radius:50%;object-fit:cover;display:none;background:#262b36">
+      <div style="flex:1">
+        <label class="hint" for="avatarFile">Photo de profil :</label>
+        <input type="file" id="avatarFile" accept="image/*">
+      </div>
+    </div>
     <input id="pseudo" placeholder="Pseudo d'artiste" maxlength="30">
     <input id="bio" placeholder="Bio courte" maxlength="140">
     <label class="hint" for="villages">Tes villages (5 max — Ctrl/Cmd pour plusieurs) :</label>
@@ -207,6 +214,16 @@
     <input id="sectDesc" placeholder="Description / thème du secteur" maxlength="140">
     <button id="btnCreerSecteur" data-help="Fonde ta propre communauté (réservé au palier « compagnon » + 7 jours d'ancienneté) : swarm P2P dédié, élection d'un Régent, RIC de secteur possible.">Fonder un secteur</button>
     <ul id="sectList" class="peer-list"><li class="empty">Aucun secteur pour l'instant.</li></ul>
+  </section>
+
+  <section class="card" id="albumCard">
+    <h2>🖼️ Mon album (<span id="albumCount">0</span>/10)</h2>
+    <p class="hint">Jusqu'à 10 photos pour l'instant (autant que Facebook/Instagram quand on aura le serveur). Chaque photo peut être publiée dans le fil.</p>
+    <div class="row">
+      <input type="file" id="albumFile" accept="image/*" multiple>
+      <button id="btnAddAlbum" data-help="Ajoute des photos à ton album (10 max). Elles sont redimensionnées automatiquement et publiées nulle part tant que tu ne le décides pas.">＋ Ajouter</button>
+    </div>
+    <div id="albumGrid" class="album-grid"></div>
   </section>
 
   <section class="card" id="postsCard">

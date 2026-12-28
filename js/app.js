@@ -268,6 +268,8 @@ document.getElementById("addPost").onclick = async () => {
   await consommerQuota("posts"); if (type === "photo") await consommerQuota("photos"); if (type === "video" || type === "musique") await consommerQuota("videos");
   renderPosts(posts);
   renderDroits();
+  renderAlbum();
+  renderAvatar();
   broadcast({ t: "post", post });
   document.getElementById("postTitle").value = "";
   document.getElementById("postDesc").value = "";
@@ -518,6 +520,7 @@ async function boot() {
   await loadXP();
   await loadWishes();
   await loadQuotas();
+  await loadAlbum();
   renderRanks();
   renderVillageStats();
   renderJournal();
@@ -692,7 +695,7 @@ function renderRanks() {
     const referent = r >= REFERENT_MIN_RANK ? " ⭐ référent·e" : "";
     const roleDef = VILLAGE_ROLES[roleOf(id)];
     const li = document.createElement("li");
-    li.innerHTML = `<span class="rank r${r}">${RANKS[r]}</span> <strong>${esc(p.pseudo || id)}</strong> — ${esc(dom)} — ${roleDef.icon} ${roleDef.name}${liensBadge(p)}${statutBadge(p)}${referent}${sanc ? ` — ⚠️ <strong>${sanc}</strong>` : ""}${p.bio ? `<br><span class="hint">${esc(p.bio)}</span>` : ""}`;
+    li.innerHTML = `${p.avatar ? `<img src="${esc(p.avatar)}" style="width:22px;height:22px;border-radius:50%;object-fit:cover;vertical-align:middle">` : ""} <span class="rank r${r}">${RANKS[r]}</span> <strong>${esc(p.pseudo || id)}</strong> — ${esc(dom)} — ${roleDef.icon} ${roleDef.name}${liensBadge(p)}${statutBadge(p)}${referent}${sanc ? ` — ⚠️ <strong>${sanc}</strong>` : ""}${p.bio ? `<br><span class="hint">${esc(p.bio)}</span>` : ""}`;
     if (sanc) li.classList.add("warn-flag");
     ul.appendChild(li);
     if (id !== profile.id) {
@@ -2430,4 +2433,107 @@ function renderDroits() {
   if (!el) return;
   const d = droitsOf(profile.id);
   el.textContent = `⚖️ Tes droits — grade « ${RANKS[d.grade]} » : ${QUOTAS.posts} publications/jour (${QUOTAS.photos} photos, ${QUOTAS.videos} vidéos — pareil pour tous) · 🌳 ${d.voeuxJour} vœu(x)/jour · ✨ ${d.benedictionsJour} bénédiction(s)/jour${d.peutFonderSecteur ? " · 🏰 fonder un secteur" : ""}${d.referent ? " · ⭐ référent (exils)" : ""}`;
+}
+
+// ================= L21 — Photo de profil (avatar) + album (10 photos, extensible serveur) =================
+const ALBUM_MAX = 10;
+let album = []; // [{ id, dataUrl?, mediaUrl?, title, ts }]
+async function loadAlbum() { album = (await dbGet("album")) || []; }
+async function saveAlbum() { await dbSet("album", album); }
+
+// redimensionne une image côté client (canvas) pour alléger le stockage P2P
+async function resizeImage(file, maxDim, quality) {
+  const img = new Image();
+  const url = URL.createObjectURL(file);
+  await new Promise((res, rej) => { img.onload = res; img.onerror = rej; img.src = url; });
+  const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+  const c = document.createElement("canvas");
+  c.width = Math.round(img.width * scale); c.height = Math.round(img.height * scale);
+  c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+  URL.revokeObjectURL(url);
+  return c.toDataURL("image/jpeg", quality || 0.8);
+}
+// avatar
+document.getElementById("avatarFile").onchange = async (e) => {
+  const f = e.target.files[0];
+  if (!f) return;
+  profile.avatar = await resizeImage(f, 128, 0.75);
+  await dbSet("profile", profile);
+  renderAvatar();
+  announce();
+  logMsg("", "🖼️ Nouvelle photo de profil enregistrée.");
+};
+function renderAvatar() {
+  const el = document.getElementById("avatarPreview");
+  const src = profile.avatar || (peers.get(profile.id) && peers.get(profile.id).profile.avatar);
+  if (profile.avatar) { el.src = profile.avatar; el.style.display = "block"; }
+  else el.style.display = "none";
+  // avatar aussi dans la barre du haut
+  let top = document.getElementById("avatarTop");
+  if (profile.avatar) {
+    if (!top) { top = document.createElement("img"); top.id = "avatarTop"; top.style.cssText = "width:26px;height:26px;border-radius:50%;object-fit:cover"; document.querySelector(".moi").prepend(top); }
+    top.src = profile.avatar;
+  }
+}
+// album
+document.getElementById("btnAddAlbum").onclick = () => document.getElementById("albumFile").click();
+document.getElementById("albumFile").onchange = async (e) => {
+  for (const f of e.target.files) {
+    if (album.length >= ALBUM_MAX) { logMsg("", `🖼️ Album plein (${ALBUM_MAX} photos max pour l'instant — illimité avec le serveur).`); break; }
+    const bloque = peutPublier("photo");
+    if (bloque) { logMsg("", bloque); break; }
+    let dataUrl = null, mediaUrl = null;
+    const maxMB = maxMediaMBAuto();
+    if (f.size > maxMB * 1024 * 1024 && profile.apiUrl) {
+      try {
+        const fd = new FormData();
+        fd.append("file", f); fd.append("handle", profile.id); fd.append("kind", "photo"); fd.append("title", f.name);
+        const r = await fetch(profile.apiUrl.replace(/\/$/, "") + "/api/media/", { method: "POST", body: fd });
+        if (r.ok) { const j = await r.json(); mediaUrl = profile.apiUrl.replace(/\/$/, "") + j.url; }
+      } catch (err) {}
+    }
+    if (!mediaUrl) dataUrl = await resizeImage(f, 1200, 0.82);
+    album.push({ id: crypto.randomUUID(), dataUrl, mediaUrl, title: f.name, ts: Date.now() });
+    await consommerQuota("photos"); await consommerQuota("posts");
+  }
+  await saveAlbum();
+  renderAlbum();
+  renderDroits();
+  e.target.value = "";
+};
+async function supprimerPhoto(id) {
+  album = album.filter((p) => p.id !== id);
+  await saveAlbum();
+  renderAlbum();
+}
+async function publierPhoto(id) {
+  const p = album.find((x) => x.id === id);
+  if (!p) return;
+  const posts = (await dbGet("posts")) || [];
+  const post = { id: crypto.randomUUID(), author: profile.id, authorPseudo: profile.pseudo, title: p.title, type: "photo", desc: "Depuis mon album 🖼️", dataUrl: p.dataUrl || null, mediaUrl: p.mediaUrl || null, ts: Date.now() };
+  posts.push(post);
+  await savePosts(posts);
+  renderPosts(posts);
+  broadcast({ t: "post", post });
+  logMsg("", "📸 Photo publiée dans le fil !");
+  notif("postsCard");
+}
+function renderAlbum() {
+  const grid = document.getElementById("albumGrid");
+  if (!grid) return;
+  document.getElementById("albumCount").textContent = String(album.length);
+  grid.innerHTML = "";
+  for (const p of [...album].reverse()) {
+    const cell = document.createElement("div");
+    cell.className = "ph";
+    const src = p.dataUrl || p.mediaUrl;
+    cell.innerHTML = `<img src="${src}" alt="${esc(p.title)}"><div class="ph-actions"></div>`;
+    const act = cell.querySelector(".ph-actions");
+    const bPub = document.createElement("button"); bPub.textContent = "📣"; bPub.title = "Publier dans le fil";
+    bPub.onclick = () => publierPhoto(p.id);
+    const bDel = document.createElement("button"); bDel.textContent = "✖"; bDel.className = "danger"; bDel.title = "Supprimer";
+    bDel.onclick = () => supprimerPhoto(p.id);
+    act.appendChild(bPub); act.appendChild(bDel);
+    grid.appendChild(cell);
+  }
 }
