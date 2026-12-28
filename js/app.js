@@ -2163,7 +2163,8 @@ function toggleHelp() {
 }
 document.getElementById("btnHelp").onclick = toggleHelp;
 
-// ================= L18 — XP & montée de grade (lettres à l'ancienne) =================
+// ================= L18 — Points de bonheur (XP) & montée de grade =================
+// Les points de bonheur sont la monnaie factice du jeu : JAMAIS affichés, seulement ressentis via les grades et les faveurs.
 // L'utilisateur ne voit JAMAIS ses points : seul le nom du grade s'affiche.
 // L'XP se gagne surtout par les BONNES ACTIONS (plus que par l'ancienneté) :
 //   accueillir un nouveau membre (< 7 jours) par un premier message : +15
@@ -2265,6 +2266,7 @@ async function benir(wishId) {
   if (!w || w.benedictions[profile.id] || w.from === profile.id) return;
   w.benedictions[profile.id] = Date.now();
   await saveWishes();
+  addXP(profile.id, 3, "bénédiction d'un vœu");
   broadcast({ t: "benediction", wishId, from: profile.id });
   renderWishes();
   const n = Object.keys(w.benedictions).length;
@@ -2275,7 +2277,25 @@ async function benir(wishId) {
     broadcast({ t: "wishFleuri", wishId, exauce: true });
     await logJournal("yggdrasil", `🌟 Le vœu ${w.rune} de @${w.from} (« ${w.text.slice(0, 60)}… ») a fleuri puis s'est EXAUcé sur l'Yggdrasil (3 bénédictions) — la tradition le proclame exaucé.`);
     logMsg("", `🌟 PROCLAMATION DE L'ARBRE — « Le vœu ${w.rune} de @${w.from} a fleuri… et s'exauce. » Selon la tradition, ainsi en est-il des vœux sincères bénis trois fois.`);
-    if (w.from === profile.id) await addXP(profile.id, 20, "vœu exaucé par l'Yggdrasil");
+    // Récompense EXPONENTIELLE : chaque vœu exaucé consécutif rapporte le double du précédent
+    // 1er = 20, 2e = 40, 3e = 80… (plafonné à 2560 points de bonheur)
+    const x = xpStore[w.from] = xpStore[w.from] || { xp: 0, lastRank: 0, accueils: {}, streakVoeux: 0 };
+    x.streakVoeux = (x.streakVoeux || 0) + 1;
+    const streak = x.streakVoeux;
+    const recompense = Math.min(20 * Math.pow(2, streak - 1), 2560);
+    saveXP();
+    if (w.from === profile.id) {
+      await addXP(profile.id, recompense, `vœu exaucé n°${streak} par l'Yggdrasil`); // addXP broadcaste déjà l'XP
+    } else {
+      broadcast({ t: "xp", target: w.from, amount: recompense, reason: `vœu exaucé n°${streak} par l'Yggdrasil` });
+    }
+    if (w.from === profile.id) {
+      logMsg("", `🌳 L'Yggdrasil exauce ton vœu n°${streak} : faveur de ${recompense} points de bonheur (secret 😉).`);
+      if ([3, 5, 8, 13].includes(streak)) {
+        await logJournal("faveur", `🌳 FAVEUR DE L'ARBRE — @${profile.id} en est à ${streak} vœux exaucés : l'Yggdrasil le comble de ses faveurs (lettre de félicitations envoyée).`);
+        logMsg("", `📜 LETTRE DE L'ARBRE — Cher @${profile.id}, ${streak} vœux exaucés ! L'Yggdrasil te couvre de ses faveurs : ta fidélité et ta bienveillance envers les autres âmes ne passent pas inaperçues. — L'Arbre, avec toute sa majesté.`);
+      }
+    }
     notif("yggdrasilCard");
     renderWishes();
   }
@@ -2288,6 +2308,10 @@ function renderWishes() {
   const exauces = wishes.filter((w) => w.exauce).length;
   const stats = document.getElementById("wishStats");
   if (stats) stats.textContent = String(exauces);
+  const myStreak = (xpStore[profile.id] && xpStore[profile.id].streakVoeux) || 0;
+  let streakEl = document.getElementById("wishStreak");
+  if (!streakEl) { streakEl = document.createElement("p"); streakEl.id = "wishStreak"; streakEl.className = "hint"; ul.parentElement.insertBefore(streakEl, ul); }
+  streakEl.textContent = myStreak > 0 ? `🔥 Ta série de vœux exaucés : ${myStreak} — chaque prochain vœu exaucé rapportera encore plus de bonheur…` : "";
   for (const w of [...wishes].reverse()) {
     const n = Object.keys(w.benedictions).length;
     const li = document.createElement("li");
@@ -2312,7 +2336,27 @@ function renderWishes() {
       if (w && !w.benedictions[m.from]) { w.benedictions[m.from] = Date.now(); saveWishes().then(renderWishes); }
     } else if (m.t === "wishFleuri") {
       const w = wishes.find((x) => x.id === m.wishId);
-      if (w && !w.fleuri) { w.fleuri = true; w.exauce = !!m.exauce; saveWishes().then(renderWishes); logMsg("", m.exauce ? `🌟 Un vœu s'est EXAUcé sur l'Yggdrasil !` : `🌸 Un vœu a fleuri sur l'Yggdrasil !`); }
+      if (w && !w.fleuri) {
+        w.fleuri = true; w.exauce = !!m.exauce;
+        saveWishes().then(renderWishes);
+        logMsg("", m.exauce ? `🌟 Un vœu s'est EXAUcé sur l'Yggdrasil !` : `🌸 Un vœu a fleuri sur l'Yggdrasil !`);
+        if (m.exauce && w.from === profile.id) {
+          (async () => {
+            const x = xpStore[profile.id] = xpStore[profile.id] || { xp: 0, lastRank: 0, accueils: {}, streakVoeux: 0 };
+            x.streakVoeux = (x.streakVoeux || 0) + 1;
+            const streak = x.streakVoeux;
+            const recompense = Math.min(20 * Math.pow(2, streak - 1), 2560);
+            await saveXP();
+            await addXP(profile.id, recompense, `vœu exaucé n°${streak} par l'Yggdrasil`);
+            logMsg("", `🌳 L'Yggdrasil exauce ton vœu n°${streak} : faveur de ${recompense} points de bonheur (secret 😉).`);
+            if ([3, 5, 8, 13].includes(streak)) {
+              await logJournal("faveur", `🌳 FAVEUR DE L'ARBRE — @${profile.id} en est à ${streak} vœux exaucés : l'Yggdrasil le comble de ses faveurs.`);
+              logMsg("", `📜 LETTRE DE L'ARBRE — Cher @${profile.id}, ${streak} vœux exaucés ! L'Yggdrasil te couvre de ses faveurs. — L'Arbre, avec toute sa majesté.`);
+            }
+            renderWishes();
+          })();
+        }
+      }
     }
   };
 })();
