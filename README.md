@@ -62,3 +62,18 @@ Côté client : renseigne l'« URL de l'API serveur » dans ton profil — les m
 ## Mise en ligne (GitHub Pages)
 
 Le front est statique : active **Settings → Pages → Deploy from a branch → main / (root)** sur le dépôt, puis ouvre `https://yglsan2.github.io/artspace/`.
+
+## ☁️ Serveur de persistance gratuit (Render) — optionnel mais recommandé
+
+Le site fonctionne **entièrement sans serveur** (P2P + stockage local). Pour ajouter
+**médias persistants, commentaires persistants, recherche globale et un miroir du fil** gratuitement :
+
+1. Crée un compte sur [render.com](https://render.com) (gratuit).
+2. « New + → Blueprint » et pointe vers ce dépôt : le fichier `render.yaml` déploie
+   automatiquement le serveur Django (tier gratuit — il **dort après 15 min d'inactivité**).
+3. Récupère l'URL fournie (ex. `https://artspace-server.onrender.com`).
+4. Dans ArtSpace → réglages, colle cette URL dans **« URL de l'API serveur »**.
+
+La topbar affiche alors ☁️ *serveur éveillé* ou 💤 *serveur dort (P2P actif)* :
+quand Render dort, l'app bascule automatiquement en P2P pur, sans perte de fonctionnalité :
+à son réveil, le fil et les commentaires sont resynchronisés automatiquement.

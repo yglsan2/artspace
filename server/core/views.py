@@ -66,3 +66,29 @@ def home(request):
     return render(request, "index.html")
 def charte(request):
     return render(request, "charte.html")
+
+# ---- Miroir persistant du fil (quand le serveur est éveillé) ----
+@api_view(["GET", "POST"])
+def feed(request):
+    from .models import PostMirror, CommentMirror
+    from .serializers import PostMirrorSerializer, CommentMirrorSerializer
+    if request.method == "POST":
+        data = request.data
+        import uuid as _uuid
+        p = PostMirror.objects.create(id=_uuid.UUID(data["id"]), handle=data.get("handle", "")[:16], title=data.get("title", "")[:120], type=data.get("type", "texte")[:20], desc=data.get("desc", "")[:2000], media_url=data.get("mediaUrl") or None, ts=int(data.get("ts", 0)))
+        return Response(PostMirrorSerializer(p).data, status=201)
+    posts = PostMirror.objects.order_by("-ts")[:100]
+    return Response({"posts": PostMirrorSerializer(posts, many=True).data,
+                     "comments": CommentMirrorSerializer(CommentMirror.objects.select_related("post").order_by("ts")[:500], many=True).data})
+
+@api_view(["POST"])
+def feed_comment(request, post_id):
+    from .models import PostMirror, CommentMirror
+    from .serializers import CommentMirrorSerializer
+    import uuid as _uuid
+    try:
+        post = PostMirror.objects.get(id=post_id)
+    except Exception:
+        return Response({"error": "post inconnu"}, status=404)
+    c = CommentMirror.objects.create(post=post, handle=request.data.get("handle", "")[:16], text=request.data.get("text", "")[:500], ts=int(request.data.get("ts", 0)))
+    return Response(CommentMirrorSerializer(c).data, status=201)

@@ -7,4 +7,6 @@ urlpatterns = [
     path("media/", views.upload_media),
     path("media/list/", views.media_list),
     path("support/", views.support),
+    path("feed/", views.feed),
+    path("feed/<uuid:post_id>/comments/", views.feed_comment),
 ]

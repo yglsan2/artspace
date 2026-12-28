@@ -271,9 +271,64 @@ document.getElementById("addPost").onclick = async () => {
   renderAlbum();
   renderAvatar();
   broadcast({ t: "post", post });
+  mirrorPostToServer(post);
   document.getElementById("postTitle").value = "";
   document.getElementById("postDesc").value = "";
 };
+
+
+// ================= SYNC SERVEUR (Render) — miroir persistant du fil =================
+let srvUp = false;
+async function apiFetch(path, opts, timeoutMs) {
+  if (!profile.apiUrl) return null;
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), timeoutMs || 4000);
+  try {
+    const r = await fetch(profile.apiUrl.replace(/\/$/, "") + path, { ...opts, signal: ctrl.signal });
+    clearTimeout(t);
+    return r.ok ? await r.json() : null;
+  } catch (e) { clearTimeout(t); return null; }
+}
+function setSrv(up) {
+  srvUp = up;
+  const el = document.getElementById("srvStatus");
+  if (el) {
+    el.textContent = up ? "☁️ serveur éveillé" : "💤 serveur dort (P2P actif)";
+    el.style.opacity = up ? "1" : "0.65";
+  }
+}
+async function feedSync() {
+  if (!profile.apiUrl) { setSrv(false); return; }
+  const data = await apiFetch("/api/feed/");
+  if (!data) { setSrv(false); return; }
+  setSrv(true);
+  // fusion des posts distants dans le store local
+  const local = (await dbGet("posts")) || [];
+  const byId = new Map(local.map((p) => [p.id, p]));
+  let changed = false;
+  for (const sp of data.posts || []) {
+    if (!byId.has(sp.id)) {
+      byId.set(sp.id, { id: sp.id, author: sp.handle, authorPseudo: sp.handle, title: sp.title, type: sp.type, desc: sp.desc, mediaUrl: sp.media_url || undefined, ts: sp.ts, remote: true });
+      changed = true;
+    }
+  }
+  if (changed) { const posts = [...byId.values()].sort((a, b) => b.ts - a.ts); await savePosts(posts); renderPosts(posts); }
+  // fusion des commentaires distants
+  const cm = (await dbGet("comments")) || {};
+  let cChanged = false;
+  for (const c of data.comments || []) {
+    const list = cm[c.post] = cm[c.post] || [];
+    if (!list.some((x) => x.id === c.id)) { list.push({ id: String(c.id), postId: c.post, from: c.handle, text: c.text, ts: c.ts, remote: true }); cChanged = true; }
+  }
+  if (cChanged) { await dbSet("comments", cm); comments = cm; }
+}
+// publie un post vers le serveur (miroir) quand il est éveillé
+async function mirrorPostToServer(post) {
+  await apiFetch("/api/feed/", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: post.id, handle: profile.pseudo || myId, title: post.title, type: post.type, desc: post.desc, mediaUrl: post.mediaUrl || null, ts: post.ts }) });
+}
+async function mirrorCommentToServer(postId, c) {
+  await apiFetch("/api/feed/" + postId + "/comments/", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ handle: profile.pseudo || myId, text: c.text, ts: c.ts }) });
+}
 
 // ---- Réseau P2P (WebTorrent) ----
 const peers = new Map(); // id -> { wire, profile }
@@ -534,7 +589,7 @@ async function boot() {
   syncProfileSecteurs();
   for (const g of mesSecteurs()) joinSecteurLobby(g.id);
   applyTheme();
-  if (profile.apiUrl) mirrorProfileToServer();
+  if (profile.apiUrl) { mirrorProfileToServer(); feedSync(); setInterval(feedSync, 120000); } else setSrv(false);
   if (!profile.onboarded) showOnboarding();
   if (!profile.pseudo) profile.pseudo = "artiste-" + myId;
 
@@ -1724,6 +1779,7 @@ function react(postId, kind) {
 async function addComment(postId, text) {
   const c = { id: crypto.randomUUID(), postId, from: profile.id, text, ts: Date.now() };
   (comments[postId] = comments[postId] || []).push(c);
+  mirrorCommentToServer(postId, c);
   await saveSocial();
   const posts = (await dbGet("posts")) || [];
   renderPosts(posts);

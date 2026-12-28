@@ -19,3 +19,13 @@ class SupportSerializer(serializers.ModelSerializer):
         from .models import SupportMessage
         model = SupportMessage
         fields = ["handle", "email_hash", "subject", "message", "created"]
+class PostMirrorSerializer(serializers.ModelSerializer):
+    class Meta:
+        from .models import PostMirror
+        model = PostMirror
+        fields = ["id", "handle", "title", "type", "desc", "media_url", "ts"]
+class CommentMirrorSerializer(serializers.ModelSerializer):
+    class Meta:
+        from .models import CommentMirror
+        model = CommentMirror
+        fields = ["id", "post", "handle", "text", "ts"]
