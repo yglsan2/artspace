@@ -65,7 +65,22 @@ button:active { transform: scale(0.98); }
 button.danger { background: #e53935; color: #fff; }
 .warn-flag { border-color: #e53935 !important; }
 
-/* Écran de connexion / création de compte */
+/* Thème clair */
+body.light { background: #f4f6fa; color: #1a1e27; }
+body.light .topbar, body.light .card, body.light .footer { background: #ffffff; border-color: #d8dee9; }
+body.light .topbar h1, body.light .card h2 { color: #0b7285; }
+body.light input, body.light select, body.light textarea { background: #f4f6fa; color: #1a1e27; border-color: #c5cdd9; }
+body.light .peer-list li, body.light .msg-log li, body.light .post-list li { background: #f4f6fa; border-color: #d8dee9; }
+body.light .badge { background: #e2e8f0; color: #1a1e27; }
+body.light .hint { color: #5b6472; }
+body.light .handle { color: #0b7285; }
+body.light .quiz-q { border-color: #c5cdd9; }
+body.light .quiz-q legend { color: #0b7285; }
+
+/* Badge de notification sur les cartes */
+.notif-badge { background: #e53935; color: #fff; border-radius: 10px; padding: 0 7px; font-size: 0.7rem; margin-left: 6px; }
+
+/* Écran de connexion / création de compte / onboarding */
 #authOverlay {
   position: fixed; inset: 0; background: rgba(10,12,16,0.92); z-index: 100;
   display: flex; align-items: flex-start; justify-content: center;

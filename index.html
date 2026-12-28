@@ -10,12 +10,21 @@
 <body>
 <header class="topbar">
   <h1>🎨 ArtSpace</h1>
+  <input id="searchInput" placeholder="🔍 Rechercher un membre, un secteur, une création…" style="max-width:260px">
   <div class="moi">
     <span id="myHandle" class="handle">…</span>
     <span id="netStatus" class="badge">hors ligne</span>
+    <button id="btnTheme" title="Thème clair/sombre" style="padding:4px 10px;font-size:0.8rem">🌙</button>
     <button id="btnLogout" class="danger" style="display:none;padding:4px 10px;font-size:0.75rem">Se déconnecter</button>
   </div>
 </header>
+
+<div id="onboardOverlay" style="display:none">
+  <div class="card" style="max-width:460px;margin:8vh auto">
+    <h2>👋 Bienvenue sur ArtSpace</h2>
+    <div id="onboardBox"></div>
+  </div>
+</div>
 
 <div id="authOverlay" style="display:none">
   <div class="card" style="max-width:420px;margin:8vh auto">

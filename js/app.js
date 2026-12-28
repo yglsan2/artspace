@@ -261,9 +261,11 @@ function onWire(wire) {
       renderRanks();
     } else if (m.t === "post") {
       noteInteraction(m.from);
+      notif("postsCard");
       addRemotePost(m.post);
     } else if (m.t === "msg") {
       noteInteraction(m.from);
+      notif("chatCard");
       const sanc = sanctionOf(m.from);
       logMsg(m.from, (sanc ? `⚠️ [${sanc}] ` : "") + m.text, false);
     }
@@ -405,6 +407,8 @@ async function boot() {
   renderSecteurs();
   syncProfileSecteurs();
   for (const g of mesSecteurs()) joinSecteurLobby(g.id);
+  applyTheme();
+  if (!profile.onboarded) showOnboarding();
   if (!profile.pseudo) profile.pseudo = "artiste-" + myId;
 
   try {
@@ -646,8 +650,10 @@ document.getElementById("voteTarget").onchange = updateVoteHint;
 // réception des messages des pairs (réplication P2P des parrainages/signalements et décisions d'exil)
 window.__artspaceOnMsg = (m) => {
   if (m.t === "vote") {
+    notif("modCard");
     if (applyRemoteVote(m)) saveVotes().then(renderRanks);
   } else if (m.t === "exil") {
+    notif("modCard");
     const d = exilDecisions[m.target] = exilDecisions[m.target] || { pro: [], contre: [] };
     const list = m.pro ? d.pro : d.contre;
     if (!list.includes(m.voter)) {
@@ -914,11 +920,13 @@ function renderCandidatures() {
   window.__artspaceOnMsg = (m) => {
     if (prev) prev(m);
     if (m.t === "cand") {
+      notif("villageCard");
       if (!village.candidatures[m.cand.id]) {
         village.candidatures[m.cand.id] = m.cand;
         saveVillage().then(renderCandidatures);
       }
     } else if (m.t === "candVote") {
+      notif("villageCard");
       const c = village.candidatures[m.cid];
       if (c && !c.votes.pro.includes(m.voter) && !c.votes.contre.includes(m.voter)) {
         (m.pro ? c.votes.pro : c.votes.contre).push(m.voter);
@@ -928,6 +936,7 @@ function renderCandidatures() {
         });
       }
     } else if (m.t === "role") {
+      notif("villageCard");
       if (m.role === "habitant") delete village.roles[m.target];
       else {
         village.roles[m.target] = { role: m.role, specialite: m.specialite, since: Date.now() };
@@ -935,6 +944,7 @@ function renderCandidatures() {
       }
       saveVillage().then(() => { renderVillage(); renderRanks(); });
     } else if (m.t === "ricContest") {
+      notif("villageCard");
       village.contestations = village.contestations || {};
       const liste = village.contestations[m.target] = village.contestations[m.target] || [];
       if (!liste.includes(m.voter)) {
@@ -942,17 +952,20 @@ function renderCandidatures() {
         saveVillage().then(renderRICs);
       }
     } else if (m.t === "ric") {
+      notif("villageCard");
       if (!village.rics[m.ric.id]) {
         village.rics[m.ric.id] = m.ric;
         saveVillage().then(renderRICs);
       }
     } else if (m.t === "ricVote") {
+      notif("villageCard");
       const ric = village.rics[m.rid];
       if (ric && ric.votes[m.voter] === undefined && canVoteRIC(ric)) {
         ric.votes[m.voter] = m.revoquer;
         saveVillage().then(async () => { renderRICs(); await cloturerRICSiTermine(ric); });
       }
     } else if (m.t === "ricClos") {
+      notif("villageCard");
       const ric = village.rics[m.ric.id];
       if (!ric || !ric.clos) {
         village.rics[m.ric.id] = m.ric;
@@ -1366,34 +1379,130 @@ function renderSecteurs() {
   window.__artspaceOnMsg = (m) => {
     if (prev) prev(m);
     if (m.t === "secteur") {
+      notif("secteursCard");
       const g = m.groupe;
       if (g && !secteurs[g.id]) { secteurs[g.id] = g; saveSecteurs().then(renderSecteurs); }
       else if (g) { secteurs[g.id] = { ...secteurs[g.id], ...g }; saveSecteurs().then(renderSecteurs); }
       if (g && g.membres.includes(profile.id)) joinSecteurLobby(g.id);
     } else if (m.t === "secteurCand") {
+      notif("secteursCard");
+      notif("secteursCard");
       const g = secteurs[m.gid];
       if (g && !g.candidatures[m.cand.id]) { g.candidatures[m.cand.id] = m.cand; saveSecteurs().then(renderSecteurs); }
     } else if (m.t === "secteurCandVote") {
+      notif("secteursCard");
+      notif("secteursCard");
       const g = secteurs[m.gid]; const c = g && g.candidatures[m.cid];
       if (c && !c.votes.pro.includes(m.voter) && !c.votes.contre.includes(m.voter)) {
         (m.pro ? c.votes.pro : c.votes.contre).push(m.voter);
         saveSecteurs().then(() => { renderSecteurs(); checkElectionSecteur(g, c); });
       }
     } else if (m.t === "secteurRole") {
+      notif("secteursCard");
+      notif("secteursCard");
       const g = secteurs[m.gid];
       if (g && m.role === "regent") { g.regent = m.target; saveSecteurs().then(renderSecteurs); }
     } else if (m.t === "secteurContest") {
+      notif("secteursCard");
+      notif("secteursCard");
       const g = secteurs[m.gid];
       if (g && !g.contestations.includes(m.voter)) { g.contestations.push(m.voter); saveSecteurs().then(renderSecteurs); }
     } else if (m.t === "secteurRIC") {
+      notif("secteursCard");
+      notif("secteursCard");
       const g = secteurs[m.gid];
       if (g && !g.rics[m.ric.id]) { g.rics[m.ric.id] = m.ric; saveSecteurs().then(renderSecteurs); }
     } else if (m.t === "secteurRICVote") {
+      notif("secteursCard");
+      notif("secteursCard");
       const g = secteurs[m.gid]; const ric = g && g.rics[m.rid];
       if (ric && ric.votes[m.voter] === undefined) { ric.votes[m.voter] = m.revoquer; saveSecteurs().then(async () => { renderSecteurs(); await cloturerRICSecteur(g, ric); }); }
     } else if (m.t === "secteurRICClos") {
+      notif("secteursCard");
+      notif("secteursCard");
       const g = secteurs[m.gid];
       if (g) { g.rics[m.ric.id] = m.ric; if (m.ric.resultat && m.ric.resultat.revoque) g.regent = null; saveSecteurs().then(renderSecteurs); }
     }
   };
 })();
+
+// ================= L9 — Ergonomie : onboarding, recherche, notifications, thème =================
+// ---- Notifications : badge sur la carte concernée quand un événement arrive ----
+const notifCounts = {};
+function updateNotifBadge(cardId) {
+  const h = document.querySelector("#" + cardId + " h2");
+  if (!h) return;
+  let b = h.querySelector(".notif-badge");
+  const n = notifCounts[cardId] || 0;
+  if (n > 0) {
+    if (!b) { b = document.createElement("span"); b.className = "notif-badge"; h.appendChild(b); }
+    b.textContent = n > 9 ? "9+" : String(n);
+  } else if (b) b.remove();
+}
+function notif(cardId) { notifCounts[cardId] = (notifCounts[cardId] || 0) + 1; updateNotifBadge(cardId); }
+for (const cardId of ["profilCard", "pairsCard", "chatCard", "modCard", "villageCard", "secteursCard", "postsCard"]) {
+  const el = document.getElementById(cardId);
+  if (el) el.addEventListener("click", () => { notifCounts[cardId] = 0; updateNotifBadge(cardId); });
+}
+
+// ---- Recherche globale : filtre les listes (pairs, paliers, secteurs) ----
+document.getElementById("searchInput").addEventListener("input", (e) => {
+  const q = e.target.value.trim().toLowerCase();
+  for (const listId of ["peerList", "rankList", "sectList", "postList", "candList", "ricList"]) {
+    const ul = document.getElementById(listId);
+    if (!ul) continue;
+    for (const li of ul.querySelectorAll("li")) {
+      li.style.display = !q || li.textContent.toLowerCase().includes(q) ? "" : "none";
+    }
+  }
+});
+
+// ---- Thème clair / sombre ----
+function applyTheme() {
+  const light = profile.theme === "light";
+  document.body.classList.toggle("light", light);
+  document.getElementById("btnTheme").textContent = light ? "☀️" : "🌙";
+}
+document.getElementById("btnTheme").onclick = async () => {
+  profile.theme = profile.theme === "light" ? "dark" : "light";
+  await dbSet("profile", profile);
+  applyTheme();
+};
+
+// ---- Onboarding guidé (première ouverture du compte) ----
+function showOnboarding() {
+  const overlay = document.getElementById("onboardOverlay");
+  const box = document.getElementById("onboardBox");
+  overlay.style.display = "flex";
+  const opts = DOMAINES.map((d) => `<option value="${d}">${d}</option>`).join("");
+  box.innerHTML = `
+    <p class="hint">3 étapes pour commencer :</p>
+    <input id="obPseudo" placeholder="Ton pseudo d'artiste" maxlength="30">
+    <label class="hint">Tes villages (5 max, Ctrl/Cmd pour plusieurs) :</label>
+    <select id="obVillages" multiple size="5">${opts}</select>
+    <label class="hint">Village principal (tes responsabilités y seront) :</label>
+    <select id="obDomaine">${opts}</select>
+    <textarea id="obBio" placeholder="Ta bio courte…" maxlength="140"></textarea>
+    <button id="obBtn">C'est parti ! 🚀</button>
+    <p class="hint" id="obMsg"></p>`;
+  document.getElementById("obBtn").onclick = async () => {
+    const pseudo = document.getElementById("obPseudo").value.trim();
+    const msg = document.getElementById("obMsg");
+    if (!pseudo) { msg.textContent = "Choisis un pseudo."; return; }
+    profile.pseudo = pseudo;
+    profile.bio = document.getElementById("obBio").value.trim();
+    profile.domaine = document.getElementById("obDomaine").value;
+    const sel = document.getElementById("obVillages");
+    profile.villages = [...sel.selectedOptions].map((o) => o.value).slice(0, 5);
+    if (!profile.villages.length) profile.villages = [profile.domaine];
+    if (!profile.villages.includes(profile.domaine)) profile.villages.unshift(profile.domaine);
+    profile.onboarded = true;
+    await dbSet("profile", profile);
+    overlay.style.display = "none";
+    syncProfileSecteurs();
+    joinVillageLobbies();
+    announce();
+    renderVillage();
+    logMsg("", "🎉 Bienvenue, " + pseudo + " ! Tu es membre de : " + profile.villages.join(", ") + " (principal : " + profile.domaine + ").");
+  };
+}
