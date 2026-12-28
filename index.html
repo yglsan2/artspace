@@ -15,6 +15,7 @@
     <span id="myHandle" class="handle">…</span>
     <span id="netStatus" class="badge">hors ligne</span>
     <button id="btnTheme" title="Thème clair/sombre" style="padding:4px 10px;font-size:0.8rem">🌙</button>
+    <button id="btnHelp" title="Afficher les bulles d'aide" style="padding:4px 10px;font-size:0.8rem">❓</button>
     <button id="btnLogout" class="danger" style="display:none;padding:4px 10px;font-size:0.75rem">Se déconnecter</button>
   </div>
 </header>
@@ -89,10 +90,10 @@
     </select>
     <label class="hint" for="apiUrl">URL de l'API serveur optionnelle (gros médias + recherche globale) :</label>
     <input id="apiUrl" placeholder="https://mon-serveur.example" maxlength="120">
-    <button id="saveProfile">Enregistrer mon profil</button>
+    <button id="saveProfile" data-help="Enregistre ton profil localement et le publie à tes pairs. Tes villages définissent où tu votes ; ton village principal est celui où tu as des responsabilités.">Enregistrer mon profil</button>
     <button id="btnExport" style="background:#2e3542;color:#e8eaf0">📦 Exporter toutes mes données (JSON)</button>
-    <label class="hint" for="importSocialFile">Importer mes données d'un autre réseau (export JSON, ex. Facebook) :</label>
-    <input type="file" id="importSocialFile" accept=".json,application/json" style="display:none">
+    <label class="hint" for="importSocialFile">Importer mes données d'autres réseaux (plusieurs fichiers possibles) : Facebook, Instagram, YouTube (Takeout), X/Twitter, Myspace, Pinterest, CSV…</label>
+    <input type="file" id="importSocialFile" accept=".json,.csv,.js,application/json,text/csv" multiple style="display:none">
     <button id="btnImportSocial" style="background:#2e3542;color:#e8eaf0">📥 Importer un export JSON</button>
     <p class="hint">Stocké localement (IndexedDB) — rien n'est envoyé sur un serveur.</p>
   </section>
@@ -109,7 +110,7 @@
     <select id="destSelect"></select>
     <div class="row">
       <input id="msgInput" placeholder="Écris à ce pair…" maxlength="500">
-      <button id="sendMsg">Envoyer</button>
+      <button id="sendMsg" data-help="Message direct chiffré/signé au pair sélectionné (jamais relayé aux autres).">Envoyer</button>
     </div>
     <ul id="msgLog" class="msg-log"></ul>
   </section>
@@ -120,9 +121,9 @@
     <ul id="rankList" class="peer-list"></ul>
     <div class="row">
       <select id="voteTarget"></select>
-      <button id="voteUp">🤝 Parrainer</button>
-      <button id="voteDown" class="danger">🚩 Signaler</button>
-      <button id="voteSoutien">💝 Soutenir</button>
+      <button id="voteUp" data-help="Parraine un membre avec qui tu as réellement échangé : +10 à sa réputation (Escalier de l'Atelier). Un par membre, demi-vie 60 jours.">🤝 Parrainer</button>
+      <button id="voteDown" class="danger" data-help="Signale un comportement abusif. 3 signalements = sourdine, 6 = quarantaine, 12 = exil soumis aux référents.">🚩 Signaler</button>
+      <button id="voteSoutien" data-help="Soutien moral (💝) affiché publiquement sur le profil de l'artiste, cumulé avec ses liens Tipeee/GUSO…">💝 Soutenir</button>
     </div>
     <p class="hint" id="voteHint"></p>
     <p class="hint">Sanctions graduées à effet réel : <strong>sourdine</strong> (3 signalements) → <strong>quarantaine</strong> (6) → <strong>exil</strong> (12), prononcé uniquement par les référents (palier ≥ étoile, 2 validations requises). Droit de contestation : oui.</p>
@@ -155,7 +156,7 @@
         <option value="accueil des nouveaux">🌱 accueil des nouveaux</option>
       </select>
     </div>
-    <button id="btnPostuler">Postuler (quiz de la charte requis)</button>
+    <button id="btnPostuler" data-help="Postule à un rôle du village (Artisan, Adjoint, Juge, Maire). Un quiz sur la charte est obligatoire, puis une élection a lieu. Le Maire doit justifier de 20h de présence (sauf parmi les 10 premiers membres).">Postuler (quiz de la charte requis)</button>
     <div id="quizBox"></div>
     <h3>Candidatures en cours</h3>
     <ul id="candList" class="peer-list"><li class="empty">Aucune candidature.</li></ul>
@@ -170,7 +171,7 @@
         <option value="abus de pouvoir">abus de pouvoir</option>
         <option value="autre">autre motif</option>
       </select>
-      <button id="btnRIC" class="danger">Convoquer un RIC</button>
+      <button id="btnRIC" class="danger" data-help="Convoque un référendum révocatoire contre le Maire de ton village principal : il faut d'abord 5% de contestations, puis la révocation passe si strictement plus de 20% des membres votent « révoquer ».">Convoquer un RIC</button>
     </div>
     <ul id="ricList" class="peer-list"><li class="empty">Aucun RIC en cours.</li></ul>
   </section>
@@ -180,7 +181,7 @@
     <p class="hint">Palier « compagnon » + 7 jours d'ancienneté requis pour fonder un secteur. Chaque secteur a son propre swarm P2P, élit son <strong>Régent</strong> et peut le révoquer par RIC de secteur (mêmes seuils : 5 % de contestations, révocation à strictement &gt; 20 % des membres, min. 2 votes).</p>
     <input id="sectNom" placeholder="Nom du secteur" maxlength="40">
     <input id="sectDesc" placeholder="Description / thème du secteur" maxlength="140">
-    <button id="btnCreerSecteur">Fonder un secteur</button>
+    <button id="btnCreerSecteur" data-help="Fonde ta propre communauté (réservé au palier « compagnon » + 7 jours d'ancienneté) : swarm P2P dédié, élection d'un Régent, RIC de secteur possible.">Fonder un secteur</button>
     <ul id="sectList" class="peer-list"><li class="empty">Aucun secteur pour l'instant.</li></ul>
   </section>
 
@@ -196,7 +197,7 @@
     </select>
     <textarea id="postDesc" placeholder="Description…" maxlength="500"></textarea>
     <input type="file" id="postFile" accept="image/*,audio/*,video/*">
-    <button id="addPost">Publier (local + répliqué aux pairs)</button>
+    <button id="addPost" data-help="Publie une création : embarquée en P2P si elle est assez petite (taille auto selon ta connexion), uploadée sur l'API serveur sinon. Réactions et commentaires disponibles dessous.">Publier (local + répliqué aux pairs)</button>
     <ul id="postList" class="post-list"></ul>
   </section>
 </main>

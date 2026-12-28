@@ -90,3 +90,12 @@ body.light .quiz-q legend { color: #0b7285; }
 .quiz-q { border: 1px solid #2e3542; border-radius: 8px; margin: 8px 0; padding: 8px 10px; font-size: 0.85rem; }
 .quiz-q legend { font-size: 0.8rem; color: #4fc3f7; padding: 0 6px; }
 .quiz-q label { display: block; margin: 4px 0; font-size: 0.82rem; cursor: pointer; }
+
+/* Bulles d'aide contextuelles */
+.help-bubble {
+  position: absolute; top: 100%; left: 0; z-index: 50; margin-top: 6px;
+  background: #4fc3f7; color: #06121a; font-size: 0.75rem; font-weight: 500;
+  border-radius: 8px; padding: 7px 10px; max-width: 260px; width: max-content;
+  box-shadow: 0 4px 14px rgba(0,0,0,0.45);
+}
+body.light .help-bubble { background: #0b7285; color: #fff; }

@@ -1941,54 +1941,104 @@ document.getElementById("searchInput").addEventListener("input", async (e) => {
   } catch (e) {}
 });
 
-// ================= L15 — Import de données depuis d'autres réseaux (export JSON Facebook, etc.) =================
-// Le membre exporte ses données (ex. Facebook : "Télécharger vos informations" au format JSON,
-// fichier your_posts_*.json) et les importe ici : textes -> créations, médias -> liens.
-function parseSocialExport(data) {
-  // détecte le format Facebook (tableau d'items {timestamp, data:[{post}], attachments}) ou un format générique
-  let items = [];
-  if (Array.isArray(data)) items = data;
-  else if (Array.isArray(data.posts)) items = data.posts;
-  else if (data.data && Array.isArray(data.data)) items = data.data;
-  else if (Array.isArray(data.items)) items = data.items;
-  const posts = [];
-  for (const it of items) {
-    const text = (it.data && it.data[0] && (it.data[0].post || it.data[0].comment)) || it.post || it.message || it.text || "";
-    if (!text) continue;
-    const ts = (it.timestamp || it.created_time || it.time) ? (it.timestamp || it.created_time || it.time) * 1000 : Date.now();
-    const media = [];
-    const atts = it.attachments || it.media || it.attachments_data || [];
-    for (const a of atts) {
-      const uri = (a.media && a.media.uri) || a.uri || (a.data && a.data[0] && a.data[0].media && a.data[0].media.uri);
-      if (uri) media.push(uri);
+// ================= L15 — Import de données depuis d'autres réseaux =================
+// Supporte : Facebook (posts JSON), Instagram (export JSON), YouTube/Google Takeout
+// (watch-history.json, subscriptions.csv), X/Twitter (data/tweets.js), Myspace, Pinterest
+// et tout export JSON générique. Plusieurs fichiers peuvent être sélectionnés d'un coup.
+function parseSocialExport(text) {
+  text = text.trim();
+  // X/Twitter : "window.YTD.tweets.part0 = [...]"
+  const xMatch = text.match(/window\.YTD\.[\w.]+\s*=\s*([\s\S]*)$/);
+  if (xMatch) text = xMatch[1];
+  let data;
+  try { data = JSON.parse(text); } catch (e) {
+    // CSV (ex. subscriptions YouTube) : une ligne = une entrée
+    if (text.includes(",") && text.split("\n").length > 1 && !text.startsWith("[") && !text.startsWith("{")) {
+      const lines = text.split("\n").filter((l) => l.trim());
+      const head = lines[0].toLowerCase();
+      return lines.slice(1).map((l) => {
+        const cols = l.split(/,(?=")/).map((c) => c.replace(/^"|"$/g, ""));
+        if (head.includes("channel")) return { text: "Abonnement : " + (cols[2] || cols[0] || cols.join(" ")), ts: Date.now(), media: [], source: "youtube" };
+        return { text: cols.join(" — "), ts: Date.now(), media: [], source: "csv" };
+      });
     }
-    posts.push({ text, ts, media });
+    return [];
   }
-  return posts;
+  const norm = (t, ts, media, source) => t ? { text: t, ts: ts || Date.now(), media: media || [], source } : null;
+  const items = [];
+  const arr = Array.isArray(data) ? data : (data.posts || (data.data && Array.isArray(data.data) ? data.data : (data.items || (data.messages ? [data] : []))));
+  for (const it of arr) {
+    if (!it || typeof it !== "object") continue;
+    // X/Twitter : {tweet:{full_text, created_at}}
+    if (it.tweet && it.tweet.full_text) {
+      const p = norm(it.tweet.full_text, Date.parse(it.tweet.created_at) || Date.now(), [], "twitter");
+      if (p) items.push(p);
+      continue;
+    }
+    // Facebook : {timestamp, data:[{post}], attachments:[{media:{uri}}]}
+    if (it.data && it.data[0] && (it.data[0].post || it.data[0].comment)) {
+      const media = (it.attachments || []).map((a) => (a.media && a.media.uri) || a.uri).filter(Boolean);
+      const p = norm(it.data[0].post || it.data[0].comment, (it.timestamp || 0) * 1000, media, "facebook");
+      if (p) items.push(p);
+      continue;
+    }
+    // Instagram : string_map_data / media
+    if (it.string_map_data || (it.media && Array.isArray(it.media))) {
+      const sm = it.string_map_data || {};
+      const cap = (sm["Caption"] && sm["Caption"].value) || it.title || "";
+      const taken = (sm["Taken at"] && sm["Taken at"].value) || it.taken_at || null;
+      const ts = taken ? new Date(taken).getTime() : ((it.timestamp || it.creation_timestamp || 0) * 1000 || Date.now());
+      const media = (it.media || []).map((m) => m.uri).filter(Boolean);
+      const p = norm(cap, ts, media, "instagram");
+      if (p) items.push(p);
+      continue;
+    }
+    // YouTube watch-history : {title, titleUrl, time}
+    if (it.title && (it.time || it.titleUrl)) {
+      const ts = it.time ? new Date(it.time).getTime() : Date.now();
+      const p = norm("▶ " + it.title + (it.titleUrl ? " (" + it.titleUrl + ")" : ""), ts, [], "youtube");
+      if (p) items.push(p);
+      continue;
+    }
+    // générique (Myspace, Pinterest, etc.)
+    const text2 = it.post || it.message || it.text || it.body || it.caption || "";
+    const tsRaw = it.created_at || it.time || it.date || 0;
+    const ts2 = tsRaw ? (new Date(tsRaw).getTime() || (it.timestamp || it.created_time || 0) * 1000) : ((it.timestamp || it.created_time || 0) * 1000 || Date.now());
+    const media2 = (it.attachments || it.media || it.images || []).map((a) => (a.media && a.media.uri) || a.uri || a.url).filter(Boolean);
+    const p = norm(text2, ts2 || Date.now(), media2, it.source || "export");
+    if (p) items.push(p);
+  }
+  return items;
 }
 async function importSocialFile(file) {
   const text = await file.text();
-  const data = JSON.parse(text);
-  const parsed = parseSocialExport(data);
-  if (!parsed.length) { logMsg("", "❌ Aucune publication reconnue dans ce fichier (export JSON attendu)."); return; }
+  const parsed = parseSocialExport(text);
+  if (!parsed.length) { logMsg("", `❌ Aucune donnée reconnue dans « ${file.name} » (export JSON/CSV attendu).`); return 0; }
   const posts = (await dbGet("posts")) || [];
   let n = 0;
+  const sources = new Set();
   for (const p of parsed) {
-    const post = { id: crypto.randomUUID(), author: profile.id, authorPseudo: profile.pseudo, title: p.text.slice(0, 60), type: p.media.length ? "photo" : "texte", desc: p.text, mediaUrl: p.media[0] || null, ts: p.ts || Date.now(), imported: true };
+    sources.add(p.source);
+    const post = { id: crypto.randomUUID(), author: profile.id, authorPseudo: profile.pseudo, title: p.text.slice(0, 60), type: p.media.length ? "photo" : "texte", desc: p.text, mediaUrl: p.media[0] || null, ts: p.ts || Date.now(), imported: true, source: p.source };
     posts.push(post);
     broadcast({ t: "post", post });
     n++;
   }
   await savePosts(posts);
   renderPosts(posts);
-  await logJournal("import", `@${profile.id} a importé ${n} publication(s) depuis un export d'un autre réseau.`);
-  logMsg("", `📥 ${n} publication(s) importée(s) depuis l'export !`);
+  await logJournal("import", `@${profile.id} a importé ${n} élément(s) depuis ${[...sources].join(", ")} (${file.name}).`);
+  logMsg("", `📥 ${n} élément(s) importé(s) depuis « ${file.name} » (${[...sources].join(", ")}).`);
   notif("postsCard");
+  return n;
 }
 document.getElementById("btnImportSocial").onclick = () => document.getElementById("importSocialFile").click();
 document.getElementById("importSocialFile").onchange = async (e) => {
-  const f = e.target.files[0];
-  if (f) { try { await importSocialFile(f); } catch (err) { logMsg("", "❌ Fichier illisible : export JSON attendu."); } e.target.value = ""; }
+  let total = 0;
+  for (const f of e.target.files) {
+    try { total += await importSocialFile(f); } catch (err) { logMsg("", `❌ « ${f.name} » illisible : export JSON/CSV attendu.`); }
+  }
+  if (total) logMsg("", `📥 Total importé : ${total} élément(s).`);
+  e.target.value = "";
 };
 
 // ================= L16 — Liens de soutien multiples + support par email =================
@@ -2077,3 +2127,21 @@ document.getElementById("supSend").onclick = async () => {
   }
   document.getElementById("supMsg").value = "";
 };
+
+// ================= L17 — Bulles d'aide contextuelles (mode ❓, zéro friction) =================
+let helpMode = false;
+function toggleHelp() {
+  helpMode = !helpMode;
+  document.getElementById("btnHelp").style.background = helpMode ? "#4fc3f7" : "";
+  document.querySelectorAll("[data-help]").forEach((el) => {
+    let b = el.querySelector(":scope > .help-bubble");
+    if (helpMode && !b) {
+      b = document.createElement("div");
+      b.className = "help-bubble";
+      b.textContent = "💡 " + el.getAttribute("data-help");
+      el.style.position = "relative";
+      el.appendChild(b);
+    } else if (!helpMode && b) b.remove();
+  });
+}
+document.getElementById("btnHelp").onclick = toggleHelp;
