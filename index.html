@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>ArtSpace — réseau artistique P2P</title>
-<link rel="stylesheet" href="css/style.css">
+<link rel="stylesheet" href="css/style.css?v=9">
 <link rel="manifest" href="manifest.webmanifest">
 </head>
 <body>
@@ -59,7 +59,8 @@
     <input id="pseudo" placeholder="Pseudo d'artiste" maxlength="30">
     <input id="bio" placeholder="Bio courte" maxlength="140">
     <label class="hint" for="villages">Tes villages (5 max — Ctrl/Cmd pour plusieurs) :</label>
-    <select id="villages" multiple size="5"></select>
+    <select id="villages" multiple size="6"></select>
+    <p class="hint" id="villagesTags"></p>
     <label class="hint" for="domaine">Village principal (responsabilités, rôles, RIC) :</label>
     <select id="domaine"></select>
     <p class="hint" id="domaineTag"></p>
@@ -265,6 +266,6 @@
 </footer>
 
 <script src="js/webtorrent.min.js"></script>
-<script src="js/app.js"></script>
+<script src="js/app.js?v=9"></script>
 </body>
 </html>

@@ -118,21 +118,26 @@ async function dbSet(key, val) {
 // ---- Profil (multi-villages : jusqu'à 5, un seul village principal avec responsabilités) ----
 // Villages d'ArtSpace : identifiants stables (ids) + identités fun (affichage)
 const DOMAINES = [
-  { id: "photo",    icon: "📷", name: "L'Œil du Cyclope",       tag: "Voir le monde en un seul clic." },
-  { id: "dessin",   icon: "✏️", name: "Les Griffonneurs",        tag: "L'esquisse avant le chef-d'œuvre." },
-  { id: "peinture", icon: "🖌️", name: "Les Barbouilleurs",       tag: "La couleur qui met le bazar (joliment)." },
-  { id: "musique",  icon: "🎵", name: "La Fanfare Électrique",   tag: "Le son qui fait lever les foules." },
-  { id: "video",    icon: "🎬", name: "Le Studio Clandestin",    tag: "Action ! (avec toujours un plan B)" },
-  { id: "autre",    icon: "✨", name: "Les Inclassables",        tag: "Trop créatif pour une seule case." },
+  { id: "photo",    icon: "📷", name: "Les Chasseurs d'Instants", tag: "Chaque seconde mérite son cliché." },
+  { id: "dessin",   icon: "✏️", name: "Les Gribouilleurs",        tag: "Le gribouillis d'abord, le talent ensuite." },
+  { id: "peinture", icon: "🖌️", name: "Les Éclaboussures",        tag: "La peinture, c'est du dessin qui a peur du vide." },
+  { id: "musique",  icon: "🎵", name: "La Bande à Bruit",         tag: "On fait du bruit, mais joli." },
+  { id: "video",    icon: "🎬", name: "Les Monteurs en Herbe",    tag: "Couper, coller, rêver — et recommencer." },
+  { id: "autre",    icon: "✨", name: "Les Électrons Libres",     tag: "Ni case ni étiquette." },
 ];
 function domaineDef(id) { return DOMAINES.find((d) => d.id === id) || DOMAINES[DOMAINES.length - 1]; }
 function domaineLabel(id) { const d = domaineDef(id); return d.icon + " " + d.name; }
 function domaineTags(ids) { return (ids || []).map((d) => domaineLabel(d)).join(", "); }
-// remplit les listes déroulantes des villages avec les identités
+// remplit les listes déroulantes des villages avec les identités (noms courts, taglines à part)
+function renderVillagesTags() {
+  const el = document.getElementById("villagesTags");
+  if (el) el.innerHTML = DOMAINES.map((d) => `<span class="vtag">${d.icon} <strong>${d.name}</strong> — <em>${d.tag}</em></span>`).join("<br>");
+}
 (function remplirListesVillages() {
-  const opts = DOMAINES.map((d) => `<option value="${d.id}">${d.icon} ${d.name} — ${d.tag}</option>`).join("");
+  const opts = DOMAINES.map((d) => `<option value="${d.id}">${d.icon} ${d.name}</option>`).join("");
   const v = document.getElementById("villages"); if (v) v.innerHTML = opts;
   const d = document.getElementById("domaine"); if (d) d.innerHTML = opts;
+  renderVillagesTags();
   const majTag = () => { const el = document.getElementById("domaineTag"); if (el) el.textContent = "🏷️ " + domaineDef(document.getElementById("domaine").value).tag; };
   if (d) d.addEventListener("change", majTag);
   window.__majDomaineTag = majTag;

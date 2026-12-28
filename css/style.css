@@ -407,3 +407,6 @@ button.danger { background: linear-gradient(135deg, var(--danger), #be123c); }
 img { max-width: 100%; }
 hr { border: 0; border-top: 1px solid var(--border); margin: 6px 0; }
 a { color: var(--link); }
+
+/* Taglines des villages (sous la liste) */
+.vtag { display: inline-block; margin: 1px 0; }
