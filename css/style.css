@@ -99,3 +99,7 @@ body.light .quiz-q legend { color: #0b7285; }
   box-shadow: 0 4px 14px rgba(0,0,0,0.45);
 }
 body.light .help-bubble { background: #0b7285; color: #fff; }
+
+/* Yggdrasil */
+#yggdrasilCard { border-color: #2e5d3a; background: linear-gradient(180deg, rgba(27,94,32,0.15), transparent); }
+.rune { color: #8bc34a; font-size: 1.1rem; }

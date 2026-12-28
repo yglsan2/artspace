@@ -202,6 +202,14 @@ function renderPosts(posts) {
       b.onclick = () => react(p.id, kind);
       row.appendChild(b);
     }
+    if (p.author !== profile.id) {
+      const bp = document.createElement("button");
+      bp.textContent = "📣 Promouvoir";
+      bp.style.padding = "3px 8px"; bp.style.fontSize = "0.75rem";
+      bp.title = "Promouvoir cette création (+XP de bienveillance)";
+      bp.onclick = () => promouvoir(p.id);
+      row.appendChild(bp);
+    }
     li.appendChild(row);
     // commentaires
     const cl = comments[p.id] || [];
@@ -416,6 +424,7 @@ document.getElementById("sendMsg").onclick = async () => {
     payload.sig = await signPayload(payload);
     try { p.wire.send(JSON.stringify(payload)); } catch (e) {}
   }
+  xpAccueil(dest);
   logMsg("", text, true);
   document.getElementById("msgInput").value = "";
 };
@@ -502,9 +511,13 @@ async function boot() {
   await loadJournal();
   await loadAppels();
   await loadSoutiens();
+  await loadXP();
+  await loadWishes();
   renderRanks();
   renderVillageStats();
   renderJournal();
+  checkLevelUp(profile.id);
+  renderWishes();
   renderVillage();
   renderCandidatures();
   renderRICs();
@@ -563,7 +576,7 @@ showAuth();
 // Sanctions par signalements (un par membre, demi-vie 60 jours) :
 //   sourdine ≥ 3 · quarantaine ≥ 6 · exil proposé ≥ 12 (validé par 2 référents, palier ≥ 6).
 
-const RANKS = ["novice", "initié", "compagnon", "maître", "érudit", "sage", "étoile", "légende"];
+const RANKS = ["novice", "padawan", "compagnon", "maître", "érudit", "sage", "étoile", "légende"];
 const RANK_THRESHOLDS = [0, 10, 30, 80, 200, 500, 1200, 3000]; // score requis par palier
 const PARRAINAGE_DEMI_VIE_MS = 60 * 24 * 3600 * 1000;         // demi-vie d'un parrainage : 60 jours
 const RECIPROQUE_MS = 7 * 24 * 3600 * 1000;                  // fenêtre de détection des parrainages réciproques
@@ -603,9 +616,11 @@ function signalementsActifs(id) {
   let n = 0; for (const ts of Object.values(r)) if (Date.now() - ts < PARRAINAGE_DEMI_VIE_MS) n++;
   return n;
 }
+function xpOf(id) { const x = xpStore[id]; return x ? x.xp : 0; }
 function scoreOf(id) {
   const i = infosOf(id);
-  return Math.round((i.ageJours * 0.5 + i.presenceH * 2 + parrainagesActifs(id) * 10) * 10) / 10;
+  // XP = ancienneté + présence + parrainages + points d'action (accueil, promotion, aide)
+  return Math.round((i.ageJours * 0.5 + i.presenceH * 2 + parrainagesActifs(id) * 10 + xpOf(id)) * 10) / 10;
 }
 function rankOf(id) {
   const s = scoreOf(id);
@@ -671,7 +686,7 @@ function renderRanks() {
     const referent = r >= REFERENT_MIN_RANK ? " ⭐ référent·e" : "";
     const roleDef = VILLAGE_ROLES[roleOf(id)];
     const li = document.createElement("li");
-    li.innerHTML = `<span class="rank r${r}">${RANKS[r]}</span> <strong>${esc(p.pseudo || id)}</strong> — ${esc(dom)} — réputation ${s} (${parrainagesActifs(id)} parrainage(s), ${signalementsActifs(id)} signalement(s), ${Object.keys(soutiens[id] || {}).length} 💝) — ${roleDef.icon} ${roleDef.name}${liensBadge(p)}${statutBadge(p)}${referent}${sanc ? ` — ⚠️ <strong>${sanc}</strong>` : ""}${p.bio ? `<br><span class="hint">${esc(p.bio)}</span>` : ""}`;
+    li.innerHTML = `<span class="rank r${r}">${RANKS[r]}</span> <strong>${esc(p.pseudo || id)}</strong> — ${esc(dom)} — ${roleDef.icon} ${roleDef.name}${liensBadge(p)}${statutBadge(p)}${referent}${sanc ? ` — ⚠️ <strong>${sanc}</strong>` : ""}${p.bio ? `<br><span class="hint">${esc(p.bio)}</span>` : ""}`;
     if (sanc) li.classList.add("warn-flag");
     ul.appendChild(li);
     if (id !== profile.id) {
@@ -759,6 +774,7 @@ async function vote(delta) {
   if (err) { logMsg("", "Non enregistré : " + err + "."); return; }
   await saveVotes();
   renderRanks();
+  if (delta > 0) addXP(profile.id, 5, "parrainage");
   broadcast({ t: "vote", target, delta, voter: profile.id, ts: Date.now() });
   logMsg("", (delta > 0 ? "🤝 parrainage de " : "🚩 signalement de ") + "@" + target);
 }
@@ -1608,7 +1624,7 @@ function updateNotifBadge(cardId) {
   } else if (b) b.remove();
 }
 function notif(cardId) { notifCounts[cardId] = (notifCounts[cardId] || 0) + 1; updateNotifBadge(cardId); }
-for (const cardId of ["profilCard", "pairsCard", "chatCard", "modCard", "villageCard", "secteursCard", "postsCard"]) {
+for (const cardId of ["profilCard", "pairsCard", "chatCard", "modCard", "villageCard", "secteursCard", "postsCard", "yggdrasilCard", "journalCard"]) {
   const el = document.getElementById(cardId);
   if (el) el.addEventListener("click", () => { notifCounts[cardId] = 0; updateNotifBadge(cardId); });
 }
@@ -1684,6 +1700,7 @@ async function loadSocial() {
 }
 async function saveSocial() { await dbSet("reactions", reactions); await dbSet("comments", comments); }
 function react(postId, kind) {
+  (async () => { const posts = (await dbGet("posts")) || []; const p = posts.find((x) => x.id === postId); if (p && p.author !== profile.id) addXP(profile.id, 2, "réaction bienveillante"); })();
   const r = reactions[postId] = reactions[postId] || {};
   const k = r[kind] = r[kind] || {};
   k[profile.id] = Date.now();
@@ -2145,3 +2162,151 @@ function toggleHelp() {
   });
 }
 document.getElementById("btnHelp").onclick = toggleHelp;
+
+// ================= L18 — XP & montée de grade (lettres à l'ancienne) =================
+// L'utilisateur ne voit JAMAIS ses points : seul le nom du grade s'affiche.
+// L'XP se gagne surtout par les BONNES ACTIONS (plus que par l'ancienneté) :
+//   accueillir un nouveau membre (< 7 jours) par un premier message : +15
+//   promouvoir la création d'un autre artiste (📣) : +10
+//   parrainer un membre : +5 · réagir à la création d'un autre : +2
+//   ancienneté +0,5/jour · présence +2/h (déjà comptées dans le score)
+let xpStore = {}; // id -> { xp, lastRank, accueils: {newbieId: ts} }
+async function loadXP() { xpStore = (await dbGet("xp")) || {}; }
+async function saveXP() { await dbSet("xp", xpStore); }
+
+async function addXP(id, amount, reason) {
+  const x = xpStore[id] = xpStore[id] || { xp: 0, lastRank: 0, accueils: {} };
+  x.xp += amount;
+  await saveXP();
+  broadcast({ t: "xp", target: id, amount, reason, from: profile.id });
+  checkLevelUp(id);
+}
+function checkLevelUp(id) {
+  const x = xpStore[id] = xpStore[id] || { xp: 0, lastRank: 0, accueils: {} };
+  const r = rankOf(id);
+  if (x.lastRank === undefined) x.lastRank = 0;
+  if (r > x.lastRank) {
+    x.lastRank = r;
+    saveXP();
+    if (id === profile.id || peers.has(id)) envoyerLettre(id, r);
+  }
+}
+// La lettre à l'ancienne, publiée pour tous (journal + message + annonce P2P)
+async function envoyerLettre(id, rank) {
+  const nom = RANKS[rank];
+  const lettre = `🎖️ LETTRE DE FÉLICITATIONS — Cher ${id === profile.id ? "camarade" : "@" + id}, c'est avec une immense joie que le Village constate ta fidélité, ta loyauté et ta bienveillance envers les autres. Par tes gestes d'accueil, de soutien et de partage, tu élèves la communauté tout entière. Nous avons l'honneur de t'annoncer ta promotion au rang de « ${nom.toUpperCase()} ». Continue ainsi, et que ta créativité illumine encore longtemps ArtSpace. — Le Village, avec toute sa considération.`;
+  await logJournal("grade", `🎖️ @${id} passe au rang de « ${nom} ». ${lettre.slice(0, 120)}…`);
+  logMsg("", lettre);
+  notif("modCard");
+  broadcast({ t: "levelup", id, rank });
+}
+// Accueil d'un nouveau : premier message à un compte de moins de 7 jours
+async function xpAccueil(destId) {
+  const p = peers.get(destId);
+  const ageJours = p && p.profile && p.profile.createdAt ? (Date.now() - p.profile.createdAt) / 86400000 : 99;
+  if (ageJours >= 7) return;
+  const x = xpStore[profile.id] = xpStore[profile.id] || { xp: 0, lastRank: 0, accueils: {} };
+  if (x.accueils[destId]) return;
+  x.accueils[destId] = Date.now();
+  await addXP(profile.id, 15, "accueil d'un nouveau membre");
+  logMsg("", "🌱 Ton message de bienvenue a été remarqué : +XP d'accueil (les points restent secrets 😉).");
+}
+// Promotion d'un artiste : bouton 📣 sur une création
+async function promouvoir(postId) {
+  const posts = (await dbGet("posts")) || [];
+  const p = posts.find((x) => x.id === postId);
+  if (!p || p.author === profile.id) return;
+  await addXP(profile.id, 10, "promotion d'un artiste");
+  broadcast({ t: "promo", postId, from: profile.id });
+  logMsg("", "📣 Tu as promu une création d'un autre artiste : +XP de bienveillance.");
+}
+(function extendOnMsgXP() {
+  const prev = window.__artspaceOnMsg;
+  window.__artspaceOnMsg = (m) => {
+    if (prev) prev(m);
+    if (m.t === "xp") {
+      const x = xpStore[m.target] = xpStore[m.target] || { xp: 0, lastRank: rankOf(m.target), accueils: {} };
+      x.xp += m.amount;
+      saveXP().then(() => { checkLevelUp(m.target); renderRanks(); });
+    } else if (m.t === "levelup") {
+      const x = xpStore[m.id] = xpStore[m.id] || { xp: 0, lastRank: m.rank, accueils: {} };
+      x.lastRank = Math.max(x.lastRank || 0, m.rank);
+      saveXP().then(renderRanks);
+      logMsg("", `🎖️ @${m.id} vient de passer au rang de « ${RANKS[m.rank]} » — félicitations !`);
+      notif("modCard");
+    }
+  };
+})();
+
+// ================= L19 — 🌳 L'YGGDRASIL, l'arbre à souhaits =================
+// Chaque membre dépose un vœu (suggestion, prière, idée, remerciement) : il reçoit une rune,
+// flotte sur l'arbre, et peut recevoir des ✨ bénédictions. À 3 bénédictions il fleurit 🌸
+// et est consigné dans le journal. Le Grand Ancien (admin) voit tous les vœux.
+const RUNES = ["ᚠ", "ᚢ", "ᚦ", "ᚨ", "ᚱ", "ᚲ", "ᚷ", "ᚹ", "ᚺ", "ᚾ", "ᛁ", "ᛃ", "ᛇ", "ᛈ", "ᛉ", "ᛊ", "ᛏ", "ᛒ", "ᛖ", "ᛗ", "ᛚ", "ᛜ", "ᛞ", "ᛟ"];
+let wishes = []; // [{ id, from, pseudo, kind, text, rune, ts, benedictions: {id: ts}, fleuri }]
+async function loadWishes() { wishes = (await dbGet("wishes")) || []; }
+async function saveWishes() { await dbSet("wishes", wishes); }
+async function deposerVoeu() {
+  const text = document.getElementById("wishText").value.trim();
+  if (!text) return;
+  const kind = document.getElementById("wishKind").value;
+  const w = { id: crypto.randomUUID(), from: profile.id, pseudo: profile.pseudo, kind, text, rune: RUNES[Math.floor(Math.random() * RUNES.length)], ts: Date.now(), benedictions: {}, fleuri: false };
+  wishes.push(w);
+  await saveWishes();
+  broadcast({ t: "wish", wish: w });
+  renderWishes();
+  document.getElementById("wishText").value = "";
+  logMsg("", `🌳 Ton vœu « ${text.slice(0, 40)}… » flotte désormais sur l'Yggdrasil (rune ${w.rune}).`);
+  notif("yggdrasilCard");
+}
+document.getElementById("btnWish").onclick = deposerVoeu;
+async function benir(wishId) {
+  const w = wishes.find((x) => x.id === wishId);
+  if (!w || w.benedictions[profile.id] || w.from === profile.id) return;
+  w.benedictions[profile.id] = Date.now();
+  await saveWishes();
+  broadcast({ t: "benediction", wishId, from: profile.id });
+  renderWishes();
+  const n = Object.keys(w.benedictions).length;
+  if (n >= 3 && !w.fleuri) {
+    w.fleuri = true;
+    await saveWishes();
+    broadcast({ t: "wishFleuri", wishId });
+    await logJournal("yggdrasil", `🌸 Le vœu ${w.rune} de @${w.from} (« ${w.text.slice(0, 60)}… ») a fleuri sur l'Yggdrasil (3 bénédictions).`);
+    logMsg("", `🌸 Le vœu de @${w.from} a fleuri sur l'Yggdrasil ! (3 ✨ bénédictions)`);
+    notif("yggdrasilCard");
+  }
+}
+function renderWishes() {
+  const ul = document.getElementById("wishList");
+  if (!ul) return;
+  if (!wishes.length) { ul.innerHTML = '<li class="empty">Aucun vœu pour l\'instant — l\'arbre attend tes feuilles.</li>'; return; }
+  ul.innerHTML = "";
+  for (const w of [...wishes].reverse()) {
+    const n = Object.keys(w.benedictions).length;
+    const li = document.createElement("li");
+    li.innerHTML = `${w.fleuri ? "🌸" : "🌿"} <strong class="rune">${w.rune}</strong> <span class="badge">${esc(w.kind)}</span> <strong>@${esc(w.from)}</strong> (${esc(w.pseudo || "")}) : <em>${esc(w.text)}</em> — ${n} ✨`;
+    if (w.from !== profile.id && !w.benedictions[profile.id]) {
+      const b = document.createElement("button");
+      b.textContent = "✨ Bénir"; b.style.padding = "2px 8px"; b.style.fontSize = "0.72rem"; b.style.marginLeft = "6px";
+      b.onclick = () => benir(w.id);
+      li.appendChild(b);
+    }
+    ul.appendChild(li);
+  }
+}
+(function extendOnMsgWishes() {
+  const prev = window.__artspaceOnMsg;
+  window.__artspaceOnMsg = (m) => {
+    if (prev) prev(m);
+    if (m.t === "wish") {
+      if (!wishes.find((w) => w.id === m.wish.id)) { wishes.push(m.wish); saveWishes().then(renderWishes); notif("yggdrasilCard"); }
+    } else if (m.t === "benediction") {
+      const w = wishes.find((x) => x.id === m.wishId);
+      if (w && !w.benedictions[m.from]) { w.benedictions[m.from] = Date.now(); saveWishes().then(renderWishes); }
+    } else if (m.t === "wishFleuri") {
+      const w = wishes.find((x) => x.id === m.wishId);
+      if (w && !w.fleuri) { w.fleuri = true; saveWishes().then(renderWishes); logMsg("", `🌸 Un vœu a fleuri sur l'Yggdrasil !`); }
+    }
+  };
+})();

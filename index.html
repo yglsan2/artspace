@@ -117,7 +117,7 @@
 
   <section class="card" id="modCard">
     <h2>🗳️ Communauté & modération</h2>
-    <p class="hint">« L'Escalier de l'Atelier » : 8 paliers <span class="rank r0">novice</span> → <span class="rank r1">initié</span> → <span class="rank r2">compagnon</span> → <span class="rank r3">maître</span> → <span class="rank r4">érudit</span> → <span class="rank r5">sage</span> → <span class="rank r6">étoile</span> → <span class="rank r7">légende</span>. Réputation = ancienneté + présence + <strong>parrainages</strong> (1 par membre ayant interagi, demi-vie 60 jours, réciproques annulés) — chaque membre compte pareil, pas de poids de vote.</p>
+    <p class="hint">« L'Escalier de l'Atelier » : 8 grades <span class="rank r0">novice</span> → <span class="rank r1">padawan</span> → <span class="rank r2">compagnon</span> → <span class="rank r3">maître</span> → <span class="rank r4">érudit</span> → <span class="rank r5">sage</span> → <span class="rank r6">étoile</span> → <span class="rank r7">légende</span>. L'XP se gagne par les <strong>belles actions</strong> (accueillir un nouveau, promouvoir un artiste, parrainer, aider) bien plus que par l'ancienneté — les points restent secrets, seule une lettre de félicitations annonce chaque montée de grade.</p>
     <ul id="rankList" class="peer-list"></ul>
     <div class="row">
       <select id="voteTarget"></select>
@@ -129,6 +129,22 @@
     <p class="hint">Sanctions graduées à effet réel : <strong>sourdine</strong> (3 signalements) → <strong>quarantaine</strong> (6) → <strong>exil</strong> (12), prononcé uniquement par les référents (palier ≥ étoile, 2 validations requises). Droit de contestation : oui.</p>
     <h3>File de modération</h3>
     <ul id="modQueue" class="peer-list"><li class="empty">Rien en attente.</li></ul>
+  </section>
+
+  <section class="card" id="yggdrasilCard">
+    <h2>🌳 L'Yggdrasil — l'arbre à souhaits</h2>
+    <p class="hint">Dépose ici une prière, une suggestion ou une idée pour le réseau : l'arbre les recueille et le Grand Ancien les lit. Les âmes bienveillantes peuvent souffler une ✨ bénédiction ; à 3 bénédictions, le vœu fleurit 🌸.</p>
+    <div class="row">
+      <select id="wishKind">
+        <option value="suggestion">💡 suggestion</option>
+        <option value="prière">🙏 prière</option>
+        <option value="idée">✨ idée</option>
+        <option value="remerciement">🌟 remerciement</option>
+      </select>
+      <button id="btnWish" data-help="Dépose ton vœu sur l'Yggdrasil : tout le village le verra, et le Grand Ancien le lira. Une rune mystique lui est attribuée.">Déposer un vœu</button>
+    </div>
+    <textarea id="wishText" placeholder="Écris ton vœu, ô âme voyageuse…" maxlength="500"></textarea>
+    <ul id="wishList" class="peer-list"><li class="empty">Aucun vœu pour l'instant — l'arbre attend tes feuilles.</li></ul>
   </section>
 
   <section class="card" id="journalCard">
