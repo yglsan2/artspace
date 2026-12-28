@@ -2,6 +2,7 @@ import uuid
 from django.db import models
 class ProfileMirror(models.Model):
     handle = models.CharField(max_length=16, unique=True)
+    email_hash = models.CharField(max_length=64, unique=True, null=True, blank=True)
     pseudo = models.CharField(max_length=40, default="")
     domaine = models.CharField(max_length=20, default="autre")
     villages = models.JSONField(default=list)

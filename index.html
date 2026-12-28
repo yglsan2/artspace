@@ -68,6 +68,9 @@
     <input id="apiUrl" placeholder="https://mon-serveur.example" maxlength="120">
     <button id="saveProfile">Enregistrer mon profil</button>
     <button id="btnExport" style="background:#2e3542;color:#e8eaf0">📦 Exporter toutes mes données (JSON)</button>
+    <label class="hint" for="importSocialFile">Importer mes données d'un autre réseau (export JSON, ex. Facebook) :</label>
+    <input type="file" id="importSocialFile" accept=".json,application/json" style="display:none">
+    <button id="btnImportSocial" style="background:#2e3542;color:#e8eaf0">📥 Importer un export JSON</button>
     <p class="hint">Stocké localement (IndexedDB) — rien n'est envoyé sur un serveur.</p>
   </section>
 

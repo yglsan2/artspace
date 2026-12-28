@@ -3,7 +3,7 @@ from .models import ProfileMirror, Media
 class ProfileSerializer(serializers.ModelSerializer):
     class Meta:
         model = ProfileMirror
-        fields = ["handle", "pseudo", "domaine", "villages", "bio", "pubkey", "last_seen"]
+        fields = ["handle", "email_hash", "pseudo", "domaine", "villages", "bio", "pubkey", "last_seen"]
 class MediaSerializer(serializers.ModelSerializer):
     url = serializers.SerializerMethodField()
     uploader_handle = serializers.CharField(source="uploader.handle", read_only=True)

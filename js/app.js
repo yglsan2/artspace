@@ -35,7 +35,10 @@ async function deriveAesKey(pass, salt) {
   const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", salt, iterations: 100000, hash: "SHA-256" }, base, 256);
   return crypto.subtle.importKey("raw", bits, { name: "AES-GCM" }, false, ["encrypt", "decrypt"]);
 }
-async function createAccount(pseudo, pass) {
+function emailHash(email) {
+  return crypto.subtle.digest("SHA-256", new TextEncoder().encode(email.trim().toLowerCase())).then((h) => b64u(h));
+}
+async function createAccount(pseudo, email, pass) {
   const kp = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]);
   const pubJwk = await crypto.subtle.exportKey("jwk", kp.publicKey);
   const id = await idFromPub(pubJwk);
@@ -43,9 +46,22 @@ async function createAccount(pseudo, pass) {
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const aesKey = await deriveAesKey(pass, salt);
   const enc = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, aesKey, await crypto.subtle.exportKey("pkcs8", kp.privateKey));
-  const account = { id, pseudo, salt: b64u(salt), iv: b64u(iv), privEnc: b64u(enc), pubJwk };
+  // l'email est chiffré avec la même clé : jamais stocké en clair ; seul son empreinte est publiée
+  const eiv = crypto.getRandomValues(new Uint8Array(12));
+  const emailEnc = await crypto.subtle.encrypt({ name: "AES-GCM", iv: eiv }, aesKey, new TextEncoder().encode(email.trim().toLowerCase()));
+  const account = { id, pseudo, emailEnc: b64u(emailEnc), emailIv: b64u(eiv), emailHash: await emailHash(email), salt: b64u(salt), iv: b64u(iv), privEnc: b64u(enc), pubJwk };
   await dbSet("account", account);
   return { id, pseudo, priv: kp.privateKey, pubJwk };
+}
+async function accountEmail(sess, pass) {
+  // déchiffre l'email du compte (nécessite la passphrase)
+  const account = await dbGet("account");
+  if (!account || !account.emailEnc) return null;
+  try {
+    const aesKey = await deriveAesKey(pass, unb64u(account.salt));
+    const raw = await crypto.subtle.decrypt({ name: "AES-GCM", iv: unb64u(account.emailIv) }, aesKey, unb64u(account.emailEnc));
+    return new TextDecoder().decode(raw);
+  } catch (e) { return null; }
 }
 async function unlock(pass) {
   const account = await dbGet("account");
@@ -411,26 +427,42 @@ async function showAuth() {
     box.innerHTML = `
       <p class="hint">Première visite : crée ton compte d'artiste.</p>
       <input id="authPseudo" placeholder="Pseudo d'artiste" maxlength="30">
+      <input id="authEmail" type="email" placeholder="Email (chiffré localement, empreinte publiée)" maxlength="120">
       <input id="authPass" type="password" placeholder="Passphrase (min. 8 caractères)">
       <input id="authPass2" type="password" placeholder="Confirmer la passphrase">
       <button id="authBtn">Créer mon compte</button>
-      <p class="hint" id="authMsg"></p>`;
+      <p class="hint" id="authMsg"></p>
+      <hr style="border-color:#2e3542">
+      <p class="hint">Tu as déjà un compte sur un autre appareil ? <input type="file" id="importFile" accept=".json,application/json"><button id="btnImport" style="margin-top:6px">Importer un compte exporté</button></p>`;
     document.getElementById("authBtn").onclick = async () => {
       const pseudo = document.getElementById("authPseudo").value.trim();
+      const email = document.getElementById("authEmail").value.trim();
       const pass = document.getElementById("authPass").value;
       const pass2 = document.getElementById("authPass2").value;
       const msg = document.getElementById("authMsg");
       if (!pseudo || pass.length < 8) { msg.textContent = "Pseudo requis et passphrase de 8 caractères minimum."; return; }
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { msg.textContent = "Email invalide."; return; }
       if (pass !== pass2) { msg.textContent = "Les passphrases ne correspondent pas."; return; }
-      session = await createAccount(pseudo, pass);
+      session = await createAccount(pseudo, email, pass);
       await dbSet("profile", { id: session.id, pseudo, bio: "", domaine: "photo", villages: ["photo"], createdAt: Date.now(), presenceMs: 0 });
       msg.textContent = "Compte créé ✓";
       overlay.style.display = "none";
       boot();
     };
+    document.getElementById("btnImport").onclick = async () => {
+      const f = document.getElementById("importFile").files[0];
+      if (!f) return;
+      try {
+        const data = JSON.parse(await f.text());
+        if (!data.account || !data.account.id || !data.account.privEnc) throw new Error("format invalide");
+        await dbSet("account", data.account);
+        for (const k of ["profile", "posts", "rep", "village", "secteurs", "journal"]) if (data[k] !== undefined) await dbSet(k, data[k]);
+        location.reload();
+      } catch (e) { document.getElementById("authMsg").textContent = "❌ fichier d'export invalide."; }
+    };
   } else {
     box.innerHTML = `
-      <p class="hint">Compte <strong>${esc(account.pseudo)}</strong> (@${esc(account.id)}) — entre ta passphrase pour déverrouiller.</p>
+      <p class="hint">Compte <strong>${esc(account.pseudo)}</strong> (@${esc(account.id)}) — empreinte email : <code>${esc((account.emailHash || "").slice(0, 12))}…</code> — entre ta passphrase pour déverrouiller.</p>
       <input id="authPass" type="password" placeholder="Passphrase">
       <button id="authBtn">Se connecter</button>
       <p class="hint" id="authMsg"></p>`;
@@ -1876,7 +1908,7 @@ async function mirrorProfileToServer() {
     await fetch(profile.apiUrl + "/api/profiles/", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ handle: profile.id, pseudo: profile.pseudo, domaine: profile.domaine, villages: myVillages(), bio: profile.bio, pubkey: session ? session.pubJwk : {} }),
+      body: JSON.stringify({ handle: profile.id, email_hash: (await dbGet("account"))?.emailHash || null, pseudo: profile.pseudo, domaine: profile.domaine, villages: myVillages(), bio: profile.bio, pubkey: session ? session.pubJwk : {} }),
     });
   } catch (e) {}
 }
@@ -1903,3 +1935,53 @@ document.getElementById("searchInput").addEventListener("input", async (e) => {
     if (!j.profiles.length && !j.media.length) ul.innerHTML = '<li class="empty">Aucun résultat serveur.</li>';
   } catch (e) {}
 });
+
+// ================= L15 — Import de données depuis d'autres réseaux (export JSON Facebook, etc.) =================
+// Le membre exporte ses données (ex. Facebook : "Télécharger vos informations" au format JSON,
+// fichier your_posts_*.json) et les importe ici : textes -> créations, médias -> liens.
+function parseSocialExport(data) {
+  // détecte le format Facebook (tableau d'items {timestamp, data:[{post}], attachments}) ou un format générique
+  let items = [];
+  if (Array.isArray(data)) items = data;
+  else if (Array.isArray(data.posts)) items = data.posts;
+  else if (data.data && Array.isArray(data.data)) items = data.data;
+  else if (Array.isArray(data.items)) items = data.items;
+  const posts = [];
+  for (const it of items) {
+    const text = (it.data && it.data[0] && (it.data[0].post || it.data[0].comment)) || it.post || it.message || it.text || "";
+    if (!text) continue;
+    const ts = (it.timestamp || it.created_time || it.time) ? (it.timestamp || it.created_time || it.time) * 1000 : Date.now();
+    const media = [];
+    const atts = it.attachments || it.media || it.attachments_data || [];
+    for (const a of atts) {
+      const uri = (a.media && a.media.uri) || a.uri || (a.data && a.data[0] && a.data[0].media && a.data[0].media.uri);
+      if (uri) media.push(uri);
+    }
+    posts.push({ text, ts, media });
+  }
+  return posts;
+}
+async function importSocialFile(file) {
+  const text = await file.text();
+  const data = JSON.parse(text);
+  const parsed = parseSocialExport(data);
+  if (!parsed.length) { logMsg("", "❌ Aucune publication reconnue dans ce fichier (export JSON attendu)."); return; }
+  const posts = (await dbGet("posts")) || [];
+  let n = 0;
+  for (const p of parsed) {
+    const post = { id: crypto.randomUUID(), author: profile.id, authorPseudo: profile.pseudo, title: p.text.slice(0, 60), type: p.media.length ? "photo" : "texte", desc: p.text, mediaUrl: p.media[0] || null, ts: p.ts || Date.now(), imported: true };
+    posts.push(post);
+    broadcast({ t: "post", post });
+    n++;
+  }
+  await savePosts(posts);
+  renderPosts(posts);
+  await logJournal("import", `@${profile.id} a importé ${n} publication(s) depuis un export d'un autre réseau.`);
+  logMsg("", `📥 ${n} publication(s) importée(s) depuis l'export !`);
+  notif("postsCard");
+}
+document.getElementById("btnImportSocial").onclick = () => document.getElementById("importSocialFile").click();
+document.getElementById("importSocialFile").onchange = async (e) => {
+  const f = e.target.files[0];
+  if (f) { try { await importSocialFile(f); } catch (err) { logMsg("", "❌ Fichier illisible : export JSON attendu."); } e.target.value = ""; }
+};
