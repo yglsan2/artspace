@@ -1764,7 +1764,7 @@ const THEMES = [
 const THEME_CLASSES = ["light", "sunset", "ocean", "aurore", "sable", "noir", "brume", "lin"];
 function applyTheme() {
   const t = (profile.theme && THEMES.some((x) => x.id === profile.theme)) ? profile.theme : "dark";
-  const cur = THEMES.find((x) => x.id === t);
+  const cur = THEMES.find((x) => x.id === t) || THEMES[0];
   for (const c of THEME_CLASSES) document.body.classList.toggle(c, cur.cls === c);
   const sel = document.getElementById("themeSelect");
   if (sel) sel.value = t;

@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>ArtSpace — réseau artistique P2P</title>
-<link rel="stylesheet" href="css/style.css?v=9">
+<link rel="stylesheet" href="css/style.css?v=10">
 <link rel="manifest" href="manifest.webmanifest">
 </head>
 <body>
@@ -266,6 +266,16 @@
 </footer>
 
 <script src="js/webtorrent.min.js"></script>
-<script src="js/app.js?v=9"></script>
+<script src="js/app.js?v=10"></script>
+<script>
+// Garde-fou anti-cache : si une vieille version du JS est servie par le cache, on recharge une fois.
+window.addEventListener("load", function () {
+  try {
+    if (window.THEMES && !THEMES.some(function (t) { return t.id === "noir"; }) && !/([?&])fresh=1/.test(location.search)) {
+      location.replace(location.pathname + "?fresh=1" + location.hash);
+    }
+  } catch (e) {}
+});
+</script>
 </body>
 </html>
