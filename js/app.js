@@ -616,6 +616,8 @@ async function boot() {
   await loadQuotas();
   await loadAlbum();
   renderRanks();
+  renderStampHint();
+  checkStamp();
   renderVillageStats();
   renderJournal();
   checkLevelUp(profile.id);
@@ -623,6 +625,7 @@ async function boot() {
   renderDroits();
   renderVillage();
   renderCandidatures();
+  renderStampReqs();
   renderRICs();
   renderSecteurs();
   syncProfileSecteurs();
@@ -812,9 +815,11 @@ function renderRanks() {
     const s = scoreOf(id);
     const sanc = sanctionOf(id);
     const referent = r >= REFERENT_MIN_RANK ? " ⭐ référent·e" : "";
+    const st = stampOf(p);
+    const tampon = st ? (st.stale || st.rank !== r ? " ⚠️ tampon invalide" : ` 🏷️ tamponné${st.by && st.by !== id ? " par @" + st.by.slice(0, 6) : ""}`) : "";
     const roleDef = VILLAGE_ROLES[roleOf(id)];
     const li = document.createElement("li");
-    li.innerHTML = `${p.avatar ? `<img src="${esc(p.avatar)}" style="width:22px;height:22px;border-radius:50%;object-fit:cover;vertical-align:middle">` : ""} <span class="rank r${r}">${RANKS[r]}</span> <strong>${esc(p.pseudo || id)}</strong> — ${esc(dom)} — ${roleDef.icon} ${roleDef.name}${liensBadge(p)}${statutBadge(p)}${referent}${sanc ? ` — ⚠️ <strong>${sanc}</strong>` : ""}${p.bio ? `<br><span class="hint">${esc(p.bio)}</span>` : ""}`;
+    li.innerHTML = `${p.avatar ? `<img src="${esc(p.avatar)}" style="width:22px;height:22px;border-radius:50%;object-fit:cover;vertical-align:middle">` : ""} <span class="rank r${r}">${RANKS[r]}</span> <strong>${esc(p.pseudo || id)}</strong> — ${esc(dom)} — ${roleDef.icon} ${roleDef.name}${liensBadge(p)}${statutBadge(p)}${referent}${tampon}${sanc ? ` — ⚠️ <strong>${sanc}</strong>` : ""}${p.bio ? `<br><span class="hint">${esc(p.bio)}</span>` : ""}`;
     if (sanc) li.classList.add("warn-flag");
     ul.appendChild(li);
     if (id !== profile.id) {
@@ -913,7 +918,20 @@ document.getElementById("voteTarget").onchange = updateVoteHint;
 
 // réception des messages des pairs (réplication P2P des parrainages/signalements et décisions d'exil)
 window.__artspaceOnMsg = (m) => {
-  if (m.t === "vote") {
+  if (m.t === "stampReq") {
+    notif("villageCard");
+    village.stampReqs[m.from] = { rank: m.rank, ts: m.ts, by: null, done: false };
+    saveVillage().then(renderStampReqs);
+  } else if (m.t === "stampApply") {
+    if (m.target === profile.id) {
+      profile.stamp = { rank: m.rank, ts: m.ts, by: m.by, stale: false };
+      dbSet("profile", profile).then(async () => {
+        await addXP(profile.id, 5, "fiche tamponnée officiellement par le Tampographe");
+        logMsg("", `🏷️ Ta fiche a été tamponnée officiellement par @${m.by} au grade « ${RANKS[m.rank]} » : +5 points de dévotion.`);
+        renderStampHint(); renderRanks(); announce();
+      });
+    }
+  } else if (m.t === "vote") {
     notif("modCard");
     if (applyRemoteVote(m)) saveVotes().then(renderRanks);
   } else if (m.t === "exil") {
@@ -955,9 +973,11 @@ const VILLAGE_ROLES = {
     desc: "valide les exils et instruit les candidatures — élu à la majorité par le Maire et les Adjoints du domaine" },
   maire: { name: "Maire", icon: "🏛️", minRank: 6, minAgeDays: 45, presenceHours: 20,
     desc: "un par domaine, élu par tous les membres du domaine ; doit justifier d'un temps de présence (sauf tout premiers membres)" },
+  tampographe: { name: "Tampographe", icon: "🏷️", minRank: 3, minAgeDays: 21,
+    desc: "applique les tampons officiels des fiches (grade réel constaté) — élu par la communauté du domaine" },
 };
 const FIRST_USERS = 10; // tant que le village compte ≤ FIRST_USERS membres connus, les premiers utilisateurs peuvent être élus Maire sans le critère de présence
-const SPECIALITES = ["droit de la cité", "médiation", "accueil des nouveaux"];
+const SPECIALITES = ["droit de la cité", "médiation", "accueil des nouveaux", "tamponnage des fiches"];
 
 const QUIZ = [
   { q: "Que dit la charte des propos sexistes, racistes, homophobes ou haineux ?",
@@ -982,13 +1002,14 @@ const QUIZ = [
     opts: ["5 villages max, responsabilités (rôles) uniquement dans le village principal", "Un seul village, jamais de rôle", "50 villages et maire partout"], ok: 0 },
 ];
 
-let village = { roles: {}, candidatures: {}, maires: {}, rics: {} }; // maires: domaine -> id ; rics: référendums révocatoires
+let village = { roles: {}, candidatures: {}, maires: {}, rics: {}, stampReqs: {} }; // maires: domaine -> id ; rics: référendums révocatoires
 async function loadVillage() {
   village = (await dbGet("village")) || { roles: {}, candidatures: {}, maires: {}, rics: {} };
   village.roles = village.roles || {};
   village.candidatures = village.candidatures || {};
   village.maires = village.maires || {};
   village.rics = village.rics || {};
+  village.stampReqs = village.stampReqs || {};
 }
 async function saveVillage() { await dbSet("village", village); }
 
@@ -2603,11 +2624,93 @@ document.getElementById("avatarFile").onchange = async (e) => {
   announce();
   logMsg("", "🖼️ Nouvelle photo de profil enregistrée.");
 };
+// ---------- Tampon de fiche (devotion) ----------
+// Un tampon valide = photo tamponnée au grade RÉEL actuel -> +XP de dévotion.
+// Tampon périmé/invalide (grade non à jour) -> pénalité de non-devotion, une fois.
+function stampOf(p) { return (p && p.stamp) || null; }
+function stampValid(id, p) { const st = stampOf(p); return !!(st && !st.stale && st.rank === rankOf(id)); }
+function renderStampHint() {
+  const el = document.getElementById("stampHint");
+  if (!el) return;
+  const st = stampOf(profile);
+  if (!st) { el.textContent = "Fiche non tamponnée — le tampon au grade actuel rapporte des points de dévotion."; el.style.color = ""; return; }
+  if (st.stale || st.rank !== rankOf(profile.id)) {
+    el.textContent = `⚠️ Tampon invalide (indiquait « ${RANKS[st.rank] || st.rank} », grade actuel « ${RANKS[rankOf(profile.id)]} ») : pénalité de non-devotion appliquée. Retamponne ta fiche.`;
+    el.style.color = "var(--danger)";
+  } else {
+    el.textContent = `🏷️ Fiche tamponnée et valide au grade « ${RANKS[st.rank]} » — +5 points de dévotion acquis.`;
+    el.style.color = "var(--ok)";
+  }
+}
+async function checkStamp() {
+  const st = stampOf(profile);
+  if (st && !st.stale && st.rank !== rankOf(profile.id)) {
+    st.stale = true;
+    await dbSet("profile", profile);
+    await addXP(profile.id, -5, "tampon invalide / non-devotion (grade non à jour)");
+    logMsg("", "⚠️ Ton tampon de fiche est invalide (grade non à jour) : -5 points de dévotion. Retamponne ta fiche pour redevenir exemplaire.");
+    renderStampHint();
+    renderRanks();
+  }
+}
+function tampographeDuDomaine(dom) {
+  for (const [id, r] of Object.entries(village.roles)) if (r.role === "tampographe" && r.domaine === (dom || profile.domaine)) return id;
+  return null;
+}
+function renderStampReqs() {
+  const ul = document.getElementById("stampReqList");
+  if (!ul) return;
+  const reqs = Object.entries(village.stampReqs || {}).filter(([, q]) => !q.done);
+  ul.innerHTML = reqs.length ? "" : '<li class="empty">Aucune demande de tampon.</li>';
+  const moiTampo = myRole() === "tampographe";
+  for (const [from, q] of reqs) {
+    const li = document.createElement("li");
+    li.innerHTML = `🏷️ <strong>@${esc(from)}</strong> demande le tampon au grade « ${esc(RANKS[q.rank] || q.rank)} »${q.by ? ` — tamponné par @${esc(q.by)} ✅` : ""}`;
+    if (moiTampo && !q.by) {
+      const b = document.createElement("button");
+      b.textContent = "Tamponner";
+      b.style.cssText = "margin-left:8px;padding:3px 10px;font-size:0.75rem";
+      b.onclick = async () => {
+        q.by = profile.id; q.done = true;
+        await saveVillage();
+        broadcast({ t: "stampApply", target: from, rank: q.rank, by: profile.id, ts: Date.now() });
+        logMsg("", `🏷️ Fiche de @${from} tamponnée officiellement au grade « ${RANKS[q.rank]} » par tes soins de Tampographe.`);
+        renderStampReqs();
+      };
+      li.appendChild(b);
+    }
+    ul.appendChild(li);
+  }
+}
+document.getElementById("btnStamp").onclick = async () => {
+  const r = rankOf(profile.id);
+  const tampo = tampographeDuDomaine(profile.domaine);
+  if (tampo && tampo !== profile.id) {
+    // demande officielle au tampographe du village
+    const q = village.stampReqs[profile.id] = { rank: r, ts: Date.now(), by: null, done: false };
+    await saveVillage();
+    broadcast({ t: "stampReq", from: profile.id, rank: r, ts: q.ts });
+    logMsg("", `🏷️ Demande de tampon envoyée au Tampographe du village (grade « ${RANKS[r]} »). Dès validation : +5 points de dévotion.`);
+    renderStampReqs();
+    return;
+  }
+  // pas de tampographe élu : auto-tampon (sera revalidable plus tard)
+  profile.stamp = { rank: r, ts: Date.now(), stale: false, by: profile.id };
+  await dbSet("profile", profile);
+  await addXP(profile.id, 5, "fiche tamponnée au grade actuel");
+  logMsg("", `🏷️ Fiche tamponnée au grade « ${RANKS[r]} » (auto-tampon, en attendant un Tampographe élu) : +5 points de dévotion.`);
+  renderStampHint();
+  renderRanks();
+  announce();
+};
+
 function renderAvatar() {
   const el = document.getElementById("avatarPreview");
   const src = profile.avatar || (peers.get(profile.id) && peers.get(profile.id).profile.avatar);
   if (profile.avatar) { el.src = profile.avatar; el.style.display = "block"; }
   else el.style.display = "none";
+  const rk = document.getElementById("avatarRank");
+  if (rk) { const r = rankOf(profile.id); rk.className = "rank r" + r; rk.textContent = RANKS[r]; rk.style.display = "inline-block"; rk.title = "Grade actuel : " + RANKS[r]; }
   // avatar aussi dans la barre du haut
   let top = document.getElementById("avatarTop");
   if (profile.avatar) {

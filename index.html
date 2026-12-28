@@ -50,7 +50,12 @@
   <section class="card" id="profilCard">
     <h2>Mon profil</h2>
     <div class="row" style="align-items:center">
-      <img id="avatarPreview" src="" alt="" style="width:52px;height:52px;border-radius:50%;object-fit:cover;display:none;background:#262b36">
+      <div style="position:relative;display:inline-block">
+        <img id="avatarPreview" src="" alt="" style="width:52px;height:52px;border-radius:50%;object-fit:cover;display:none;background:#262b36">
+        <span id="avatarRank" class="rank" style="position:absolute;bottom:-7px;right:-10px;display:none"></span>
+      </div>
+      <button id="btnStamp" type="button" style="padding:6px 10px;font-size:0.8rem">🏷️ Tamponner ma fiche (grade actuel)</button>
+      <p class="hint" id="stampHint">Fiche non tamponnée.</p>
       <div style="flex:1">
         <label class="hint" for="avatarFile">Photo de profil :</label>
         <input type="file" id="avatarFile" accept="image/*">
@@ -191,6 +196,7 @@
         <option value="adjoint">🧭 Adjoint</option>
         <option value="juge">⚖️ Juge</option>
         <option value="maire">🏛️ Maire</option>
+        <option value="tampographe">🏷️ Tampographe</option>
       </select>
       <select id="candSpec">
         <option value="droit de la cité">⚖️ droit de la cité</option>
@@ -215,6 +221,8 @@
       </select>
       <button id="btnRIC" class="danger" data-help="Convoque un référendum révocatoire contre le Maire de ton village principal : il faut d'abord 5% de contestations, puis la révocation passe si strictement plus de 20% des membres votent « révoquer ».">Convoquer un RIC</button>
     </div>
+    <h3>Demandes de tampon 🏷️</h3>
+    <ul id="stampReqList" class="peer-list"><li class="empty">Aucune demande de tampon.</li></ul>
     <ul id="ricList" class="peer-list"><li class="empty">Aucun RIC en cours.</li></ul>
   </section>
 
