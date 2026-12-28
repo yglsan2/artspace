@@ -43,25 +43,25 @@ body {
 
 /* Thème spécial « Crépuscule » (rose/violet) — activé avec body.sunset */
 body.sunset {
-  --bg: #0d0f1a;
-  --bg-soft: #141830;
-  --card: rgba(255, 255, 255, 0.045);
-  --card-solid: #171b34;
-  --border: rgba(255, 255, 255, 0.09);
-  --border-strong: rgba(255, 255, 255, 0.16);
-  --text: #eef0fa;
-  --text-dim: #9aa3c0;
-  --accent: #8b5cf6;
-  --accent-2: #ec4899;
-  --accent-3: #f59e0b;
-  --link: #c4b5fd;
+  --bg: #12101c;
+  --bg-soft: #1a1730;
+  --card: rgba(255, 255, 255, 0.04);
+  --card-solid: #1b1832;
+  --border: rgba(255, 255, 255, 0.08);
+  --border-strong: rgba(255, 255, 255, 0.15);
+  --text: #eceaf6;
+  --text-dim: #9a97b8;
+  --accent: #9d86d8;        /* violet assourdi */
+  --accent-2: #c9739f;      /* vieux rose poudré */
+  --accent-3: #d9a860;      /* ambre doux */
+  --link: #b7a8e0;
   --input-bg: rgba(255, 255, 255, 0.05);
-  --shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+  --shadow: 0 10px 28px rgba(0, 0, 0, 0.35);
   --grad: linear-gradient(135deg, var(--accent), var(--accent-2) 55%, var(--accent-3));
   background:
-    radial-gradient(1200px 600px at 85% -10%, rgba(139, 92, 246, 0.22), transparent 60%),
-    radial-gradient(900px 500px at -10% 30%, rgba(236, 72, 153, 0.12), transparent 55%),
-    radial-gradient(700px 500px at 50% 110%, rgba(245, 158, 11, 0.08), transparent 60%),
+    radial-gradient(1200px 600px at 85% -10%, rgba(157, 134, 216, 0.13), transparent 60%),
+    radial-gradient(900px 500px at -10% 30%, rgba(201, 115, 159, 0.09), transparent 55%),
+    radial-gradient(700px 500px at 50% 110%, rgba(217, 168, 96, 0.06), transparent 60%),
     var(--bg);
 }
 
@@ -88,17 +88,17 @@ body.aurore {
   --bg: #0b1512; --bg-soft: #122019; --card: rgba(255,255,255,0.045); --card-solid: #14211b;
   --border: rgba(255,255,255,0.08); --border-strong: rgba(255,255,255,0.15);
   --text: #ecf5ef; --text-dim: #9db8aa;
-  --accent: #5fbf9a;        /* sauge */
-  --accent-2: #7fc8b2;      /* menthe poudrée */
-  --accent-3: #a8c8a0;      /* vert d'eau pastel */
+  --accent: #6aa892;        /* sauge adouci */
+  --accent-2: #8ab8a8;      /* menthe grisée */
+  --accent-3: #aec4a8;      /* vert d'eau très pastel */
   --accent-ink: #0a1a12;
   --link: #8fd4b8; --input-bg: rgba(255,255,255,0.05);
   --shadow: 0 12px 30px rgba(0,0,0,0.4);
   --grad: linear-gradient(135deg, var(--accent), var(--accent-2) 55%, var(--accent-3));
   background:
-    radial-gradient(1100px 550px at 80% -10%, rgba(95,191,154,0.14), transparent 62%),
-    radial-gradient(900px 520px at -12% 28%, rgba(127,200,178,0.09), transparent 58%),
-    radial-gradient(800px 520px at 45% 112%, rgba(168,200,160,0.07), transparent 60%),
+    radial-gradient(1100px 550px at 80% -10%, rgba(106,168,146,0.10), transparent 62%),
+    radial-gradient(900px 520px at -12% 28%, rgba(138,184,168,0.07), transparent 58%),
+    radial-gradient(800px 520px at 45% 112%, rgba(174,196,168,0.05), transparent 60%),
     var(--bg);
 }
 
@@ -108,25 +108,25 @@ body.sable {
   --bg: #1b1613; --bg-soft: #261f1a; --card: rgba(255,255,255,0.045); --card-solid: #241d18;
   --border: rgba(255,255,255,0.08); --border-strong: rgba(255,255,255,0.15);
   --text: #f5ede4; --text-dim: #b3a494;
-  --accent: #d9a05f;        /* caramel doux */
-  --accent-2: #c98d6b;      /* pêche poudrée */
-  --accent-3: #e5c07b;      /* miel pastel */
+  --accent: #cfa878;        /* caramel grisé */
+  --accent-2: #bd9a86;      /* pêche grisée */
+  --accent-3: #d6c294;      /* miel grisé */
   --accent-ink: #241505;
   --link: #e0b878; --input-bg: rgba(255,255,255,0.05);
   --shadow: 0 12px 30px rgba(0,0,0,0.4);
   --grad: linear-gradient(135deg, var(--accent), var(--accent-2) 55%, var(--accent-3));
   background:
-    radial-gradient(1100px 550px at 80% -10%, rgba(217,160,95,0.14), transparent 62%),
-    radial-gradient(900px 520px at -12% 28%, rgba(201,141,107,0.10), transparent 58%),
-    radial-gradient(800px 520px at 45% 112%, rgba(229,192,123,0.08), transparent 60%),
+    radial-gradient(1100px 550px at 80% -10%, rgba(207,168,120,0.10), transparent 62%),
+    radial-gradient(900px 520px at -12% 28%, rgba(189,154,134,0.07), transparent 58%),
+    radial-gradient(800px 520px at 45% 112%, rgba(214,194,148,0.06), transparent 60%),
     var(--bg);
 }
 
 body.light {
-  --bg: #f5f4fb;
+  --bg: #f2f0f5;
   --bg-soft: #eceaf6;
-  --card: #ffffff;
-  --card-solid: #ffffff;
+  --card: #fbfafc;
+  --card-solid: #fbfafc;
   --border: #e3e0f0;
   --border-strong: #cfcbe4;
   --text: #232038;
@@ -138,7 +138,7 @@ body.light {
   --link: #6d28d9;
   --danger: #e11d48;
   --ok: #059669;
-  --input-bg: #f6f5fc;
+  --input-bg: #efedf4;
   --shadow: 0 10px 26px rgba(80, 60, 160, 0.12);
   background:
     radial-gradient(1200px 600px at 85% -10%, rgba(99, 102, 241, 0.13), transparent 60%),
