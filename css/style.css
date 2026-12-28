@@ -410,3 +410,9 @@ a { color: var(--link); }
 
 /* Taglines des villages (sous la liste) */
 .vtag { display: inline-block; margin: 1px 0; }
+
+/* Escalier de l'Atelier : révélation progressive des grades */
+#rankLadder li.ladder-current { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); font-weight: 600; }
+#rankLadder li.ladder-done { opacity: 0.75; }
+#rankLadder li.ladder-next { border-style: dashed; }
+#rankLadder li.ladder-locked { opacity: 0.45; font-style: italic; }

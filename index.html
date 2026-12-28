@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>ArtSpace — réseau artistique P2P</title>
-<link rel="stylesheet" href="css/style.css?v=10">
+<link rel="stylesheet" href="css/style.css?v=11">
 <link rel="manifest" href="manifest.webmanifest">
 </head>
 <body>
@@ -130,7 +130,8 @@
 
   <section class="card" id="modCard">
     <h2>🗳️ Communauté & modération</h2>
-    <p class="hint">« L'Escalier de l'Atelier » : 8 grades <span class="rank r0">novice</span> → <span class="rank r1">padawan</span> → <span class="rank r2">compagnon</span> → <span class="rank r3">maître</span> → <span class="rank r4">érudit</span> → <span class="rank r5">sage</span> → <span class="rank r6">étoile</span> → <span class="rank r7">légende</span>. L'XP se gagne par les <strong>belles actions</strong> (accueillir un nouveau, promouvoir un artiste, parrainer, aider) bien plus que par l'ancienneté — les points restent secrets, seule une lettre de félicitations annonce chaque montée de grade.</p>
+    <p class="hint">« L'Escalier de l'Atelier » : un parcours en 8 paliers qu'on gravit au fur et à mesure — chaque grade se mérite et se découvre. L'XP se gagne par les <strong>belles actions</strong> (accueillir un nouveau, promouvoir un artiste, parrainer, aider, bénir l'Yggdrasil…) bien plus que par l'ancienneté : les points restent secrets, et c'est une <strong>lettre de félicitations</strong> qui annonce chaque nouveau grade.</p>
+    <ul id="rankLadder" class="peer-list"></ul>
     <ul id="rankList" class="peer-list"></ul>
     <div class="row">
       <select id="voteTarget"></select>
@@ -266,7 +267,7 @@
 </footer>
 
 <script src="js/webtorrent.min.js"></script>
-<script src="js/app.js?v=10"></script>
+<script src="js/app.js?v=11"></script>
 <script>
 // Garde-fou anti-cache : si une vieille version du JS est servie par le cache, on recharge une fois.
 window.addEventListener("load", function () {

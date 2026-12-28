@@ -774,7 +774,32 @@ function applyRemoteVote(m) {
   return true;
 }
 
+// Escalier de l'Atelier : révélation progressive (atteints = nommés, suivant = teaser, au-delà = verrouillé)
+function renderRankLadder() {
+  const ul = document.getElementById("rankLadder");
+  if (!ul) return;
+  const r = rankOf(profile.id);
+  ul.innerHTML = "";
+  RANKS.forEach((name, i) => {
+    const li = document.createElement("li");
+    if (i < r) {
+      li.className = "ladder-done";
+      li.innerHTML = `<span class="rank r${i}">${name}</span> <span class="hint">✓ palier gravi</span>`;
+    } else if (i === r) {
+      li.className = "ladder-current";
+      li.innerHTML = `<span class="rank r${i}">${name}</span> <strong>← tu es ici</strong>`;
+    } else if (i === r + 1) {
+      li.className = "ladder-next";
+      li.innerHTML = `<span class="rank r${i}">❓</span> <em>prochain palier — poursuis tes belles actions…</em>`;
+    } else {
+      li.className = "ladder-locked";
+      li.innerHTML = `🔒 <span class="hint">un palier à découvrir…</span>`;
+    }
+    ul.appendChild(li);
+  });
+}
 function renderRanks() {
+  renderRankLadder();
   const ul = document.getElementById("rankList");
   const sel = document.getElementById("voteTarget");
   ul.innerHTML = ""; sel.innerHTML = "";
