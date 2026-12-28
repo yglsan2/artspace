@@ -52,24 +52,38 @@ async function dbSet(key, val) {
   });
 }
 
-// ---- Profil ----
-let profile = { id: myId, pseudo: "", bio: "", domaine: "photo", createdAt: Date.now() };
+// ---- Profil (multi-villages : jusqu'à 5, un seul village principal avec responsabilités) ----
+const DOMAINES = ["photo", "dessin", "musique", "video", "autre"];
+let profile = { id: myId, pseudo: "", bio: "", domaine: "photo", villages: ["photo"], createdAt: Date.now() };
+function myVillages() {
+  const v = (profile.villages && profile.villages.length ? profile.villages : [profile.domaine || "autre"]).slice(0, 5);
+  if (!v.includes(profile.domaine || "autre")) v.unshift(profile.domaine || "autre");
+  return v.slice(0, 5);
+}
 async function loadProfile() {
   const p = await dbGet("profile");
   if (p) { profile = p; }
   profile.id = myId;
+  if (!profile.villages || !profile.villages.length) profile.villages = [profile.domaine || "photo"];
   document.getElementById("pseudo").value = profile.pseudo;
   document.getElementById("bio").value = profile.bio;
+  const sel = document.getElementById("villages");
+  for (const o of sel.options) o.selected = profile.villages.includes(o.value);
   document.getElementById("domaine").value = profile.domaine || "photo";
 }
 document.getElementById("saveProfile").onclick = async () => {
   profile.pseudo = document.getElementById("pseudo").value.trim() || ("artiste-" + myId);
   profile.bio = document.getElementById("bio").value.trim();
   profile.domaine = document.getElementById("domaine").value;
+  const sel = document.getElementById("villages");
+  profile.villages = [...sel.selectedOptions].map((o) => o.value).slice(0, 5);
+  if (!profile.villages.length) profile.villages = [profile.domaine];
+  if (!profile.villages.includes(profile.domaine)) profile.villages.unshift(profile.domaine);
+  profile.villages = profile.villages.slice(0, 5);
   await dbSet("profile", profile);
   announce(); // re-publie la présence avec le nouveau profil
-  joinDomainLobby(); // rejoint le swarm du nouveau domaine
-  logMsg("", "Profil enregistré localement ✓ (répliqué aux pairs connectés)");
+  joinVillageLobbies(); // rejoint les swarms des villages choisis
+  logMsg("", "Profil enregistré localement ✓ — villages : " + profile.villages.join(", ") + " (principal : " + profile.domaine + ")");
 };
 
 // ---- Posts (créations) ----
@@ -225,7 +239,8 @@ function renderPeers() {
   if (!peers.size) { ul.innerHTML = '<li class="empty">Aucun pair pour l\'instant — ouvre un autre onglet/appareil.</li>'; return; }
   for (const [id, p] of peers) {
     const li = document.createElement("li");
-    li.textContent = `🎨 ${p.profile.pseudo || id} (${p.profile.domaine || "?"}) — @${id}`;
+    const pv = (p.profile.villages && p.profile.villages.length ? p.profile.villages : [p.profile.domaine || "?"]).join(", ");
+    li.textContent = `🎨 ${p.profile.pseudo || id} (villages : ${pv}) — @${id}`;
     ul.appendChild(li);
     const o = document.createElement("option");
     o.value = id; o.textContent = p.profile.pseudo || id;
@@ -294,23 +309,25 @@ async function start() {
   lobby.on("wire", onWire);
   lobby.on("error", () => setNet(false));
   client.on("error", () => setNet(false));
-  joinDomainLobby(); // lobby du domaine artistique (un swarm par village)
+  joinVillageLobbies(); // un swarm par village choisi (5 max)
 }
 
-// rejoint (ou rejoint à nouveau) le lobby propre au domaine artistique courant
-let domainTorrent = null;
-let currentDomain = null;
-function joinDomainLobby() {
+// rejoint les lobbies des villages choisis (jusqu'à 5 swarms) + le lobby global
+const villageTorrents = new Map(); // domaine -> torrent
+async function joinVillageLobbies() {
   if (!client) return;
-  const dom = profile.domaine || "autre";
-  lobbyHash(dom).then((h) => {
-    if (currentDomain === dom && domainTorrent) return;
-    if (domainTorrent) { try { client.remove(domainTorrent); } catch (e) {} }
-    currentDomain = dom;
-    domainTorrent = client.add("magnet:?xt=urn:btih:" + h + "&tr=" + ANNOUNCE.map(encodeURIComponent).join("&tr="), { announce: ANNOUNCE });
-    domainTorrent.on("ready", () => setNet(true));
-    domainTorrent.on("wire", onWire);
-    domainTorrent.on("error", () => {});
+  const doms = myVillages();
+  const hashes = await Promise.all(doms.map(lobbyHash));
+  for (const [dom, tor] of [...villageTorrents]) {
+    if (!doms.includes(dom)) { try { client.remove(tor); } catch (e) {} villageTorrents.delete(dom); }
+  }
+  doms.forEach((dom, i) => {
+    if (villageTorrents.has(dom)) return;
+    const t = client.add("magnet:?xt=urn:btih:" + hashes[i] + "&tr=" + ANNOUNCE.map(encodeURIComponent).join("&tr="), { announce: ANNOUNCE });
+    t.on("ready", () => setNet(true));
+    t.on("wire", onWire);
+    t.on("error", () => {});
+    villageTorrents.set(dom, t);
   });
 }
 start();
@@ -585,6 +602,8 @@ const QUIZ = [
     opts: ["Justifier d'un temps de présence suffisant (sauf tout premiers membres du village)", "Payer une cotisation", "Connaître personnellement le fondateur"], ok: 0 },
   { q: "À quoi sert un RIC (référendum révocatoire) ?",
     opts: ["À révoquer un Maire élu à l'initiative des membres de son domaine, avec motif et quorum", "À changer de pseudo", "À supprimer définitivement le site"], ok: 0 },
+  { q: "Combien de villages peut-on rejoindre, et où a-t-on des responsabilités ?",
+    opts: ["5 villages max, responsabilités (rôles) uniquement dans le village principal", "Un seul village, jamais de rôle", "50 villages et maire partout"], ok: 0 },
 ];
 
 let village = { roles: {}, candidatures: {}, maires: {}, rics: {} }; // maires: domaine -> id ; rics: référendums révocatoires
@@ -683,10 +702,12 @@ function submitCandidature() {
 function canVoteCandidature(c) {
   if (!c) return false;
   const dom = c.domaine || domainOf(c.from);
+  if (!myVillages().includes(dom)) return false; // il faut être membre du village concerné
   if (c.role === "juge") {
+    // les responsabilités (maire/adjoint) n'existent que dans le village principal
     return (myRole() === "maire" || myRole() === "adjoint") && (profile.domaine || "autre") === dom;
   }
-  return (profile.domaine || "autre") === dom && c.from !== profile.id;
+  return c.from !== profile.id;
 }
 function electionWon(c) {
   const pro = c.votes.pro.length, contre = c.votes.contre.length;
@@ -731,7 +752,7 @@ function renderVillage() {
   const def = VILLAGE_ROLES[r];
   const mine = village.roles[profile.id];
   const heures = Math.floor((profile.presenceMs || 0) / 3600000);
-  me.innerHTML = `Ton rôle : <strong>${def.icon} ${def.name}</strong>${mine ? ` — spécialité « ${esc(mine.specialite)} »` : ""} — ⏱️ temps de présence : ${heures}h`;
+  me.innerHTML = `Villages : <strong>${esc(myVillages().join(", "))}</strong> (principal : <strong>${esc(profile.domaine || "autre")}</strong>) — Ton rôle : <strong>${def.icon} ${def.name}</strong>${mine ? ` — spécialité « ${esc(mine.specialite)} »` : ""} — ⏱️ présence : ${heures}h`;
   const ul = document.getElementById("roleList");
   ul.innerHTML = "";
   const maireDoms = Object.entries(village.maires);
@@ -848,8 +869,11 @@ const RIC_CONTEST_PCT = 5;    // % de membres du domaine devant contester le Mai
 const RIC_REVOKE_PCT = 20;   // révocation si STRICTEMENT plus de ce % des membres du domaine votent "révoquer"
 
 function membresConnusDuDomaine(dom) {
-  let n = (profile.domaine || "autre") === dom ? 1 : 0;
-  for (const p of peers.values()) if ((p.profile && p.profile.domaine) === dom) n++;
+  let n = myVillages().includes(dom) ? 1 : 0;
+  for (const p of peers.values()) {
+    const pv = (p.profile && p.profile.villages && p.profile.villages.length ? p.profile.villages : [p.profile && p.profile.domaine]);
+    if (pv && pv.includes(dom)) n++;
+  }
   return Math.max(1, n);
 }
 function contestationsContre(maireId) {
@@ -914,7 +938,8 @@ document.getElementById("btnRIC").onclick = convoquerRIC;
 document.getElementById("btnContest").onclick = contesterMaire;
 
 function canVoteRIC(ric) {
-  return (profile.domaine || "autre") === ric.domaine && ric.target !== profile.id && !ric.clos && Date.now() < ric.endsAt;
+  // tout membre d'un des villages du RIC peut voter ; le maire visé ne vote pas sur son propre RIC
+  return myVillages().includes(ric.domaine) && ric.target !== profile.id && !ric.clos && Date.now() < ric.endsAt;
 }
 
 async function voteRIC(rid, revoquer) {

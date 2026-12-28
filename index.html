@@ -21,6 +21,15 @@
     <h2>Mon profil</h2>
     <input id="pseudo" placeholder="Pseudo d'artiste" maxlength="30">
     <input id="bio" placeholder="Bio courte" maxlength="140">
+    <label class="hint" for="villages">Tes villages (5 max — Ctrl/Cmd pour plusieurs) :</label>
+    <select id="villages" multiple size="5">
+      <option value="photo">📷 Photo</option>
+      <option value="dessin">✏️ Dessin</option>
+      <option value="musique">🎵 Musique</option>
+      <option value="video">🎬 Vidéo</option>
+      <option value="autre">✨ Autre</option>
+    </select>
+    <label class="hint" for="domaine">Village principal (responsabilités, rôles, RIC) :</label>
     <select id="domaine">
       <option value="photo">📷 Photo</option>
       <option value="dessin">✏️ Dessin</option>
