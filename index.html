@@ -67,7 +67,9 @@
       <select id="lienPreset">
         <option value="">— plateforme —</option>
         <option value="https://www.tipeee.com/">Tipeee</option>
+        <option value="https://github.com/sponsors/">GitHub Sponsors (0 % de commission)</option>
         <option value="https://ko-fi.com/">Ko-fi</option>
+        <option value="https://www.buymeacoffee.com/">Buy Me a Coffee ☕</option>
         <option value="https://www.paypal.me/">PayPal.me</option>
         <option value="https://liberapay.com/">Liberapay</option>
         <option value="https://buymeacoffee.com/">Buy Me a Coffee</option>
@@ -95,7 +97,7 @@
     </select>
     <label class="hint" for="apiUrl">URL de l'API serveur optionnelle (gros médias + recherche globale) :</label>
     <input id="apiUrl" placeholder="https://mon-serveur.example" maxlength="120">
-    <label class="hint" for="donUrl">Lien de don du projet (ta page Tipeee, ex. https://www.tipeee.com/fr/tonpseudo) — bouton de la fontaine des vœux :</label>
+    <label class="hint" for="donUrl">Lien de don du projet (ta page Tipeee ou GitHub Sponsors, ex. https://github.com/sponsors/tonpseudo) — bouton de la fontaine des vœux :</label>
     <input id="donUrl" placeholder="https://www.tipeee.com/fr/…" maxlength="200">
     <button id="saveProfile" data-help="Enregistre ton profil localement et le publie à tes pairs. Tes villages définissent où tu votes ; ton village principal est celui où tu as des responsabilités.">Enregistrer mon profil</button>
     <button id="btnExport" style="background:#2e3542;color:#e8eaf0">📦 Exporter toutes mes données (JSON)</button>
@@ -161,8 +163,8 @@
     <ul id="wishList" class="peer-list"><li class="empty">Aucun vœu pour l'instant — l'arbre attend tes feuilles.</li></ul>
     <div class="fountain" id="fountain">
       <div class="fountain-head">⛲ La fontaine des vœux</div>
-      <p class="hint">Au pied d'Yggdrasil coule la fontaine : chaque goutte nourrit l'arbre… et un petit don aide ArtSpace à payer son serveur et à financer le projet si l'aventure te plaît. 💧</p>
-      <button id="btnDonate" type="button" data-help="Ouvre la page de don du projet (Tipeee par défaut, ou ton lien de soutien déclaré dans ton profil).">💧 Jeter une pièce dans la fontaine</button>
+      <p class="hint">Au pied d'Yggdrasil coule la fontaine : chaque goutte nourrit l'arbre… et un petit don — GitHub Sponsors (0 % de commission), Ko-fi / Buy Me a Coffee, Tipeee — aide ArtSpace à payer son serveur et à financer le projet si l'aventure te plaît. 💧</p>
+      <button id="btnDonate" type="button" data-help="Ouvre la page de don du projet (GitHub Sponsors 0 % de commission, Tipeee, ou ton lien déclaré dans ton profil).">💧 Jeter une pièce dans la fontaine</button>
     </div>
   </section>
 

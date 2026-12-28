@@ -83,34 +83,42 @@ body.ocean {
 }
 
 /* Thème « Aurore » : vert émeraude / menthe sur nuit profonde */
+/* Thème « Aurore » adouci : vert sauge / menthe poudrée, halos très doux */
 body.aurore {
-  --bg: #05130e; --bg-soft: #0a241c; --card: rgba(255,255,255,0.05); --card-solid: #0a2019;
-  --border: rgba(255,255,255,0.09); --border-strong: rgba(255,255,255,0.18);
-  --text: #eafaf2; --text-dim: #8fc4ab;
-  --accent: #10b981; --accent-2: #2dd4bf; --accent-3: #a3e635; --accent-ink: #04140d;
-  --link: #6ee7b7; --input-bg: rgba(255,255,255,0.06);
-  --shadow: 0 12px 34px rgba(0,0,0,0.5);
+  --bg: #0b1512; --bg-soft: #122019; --card: rgba(255,255,255,0.045); --card-solid: #14211b;
+  --border: rgba(255,255,255,0.08); --border-strong: rgba(255,255,255,0.15);
+  --text: #ecf5ef; --text-dim: #9db8aa;
+  --accent: #5fbf9a;        /* sauge */
+  --accent-2: #7fc8b2;      /* menthe poudrée */
+  --accent-3: #a8c8a0;      /* vert d'eau pastel */
+  --accent-ink: #0a1a12;
+  --link: #8fd4b8; --input-bg: rgba(255,255,255,0.05);
+  --shadow: 0 12px 30px rgba(0,0,0,0.4);
   --grad: linear-gradient(135deg, var(--accent), var(--accent-2) 55%, var(--accent-3));
   background:
-    radial-gradient(1100px 550px at 80% -10%, rgba(16,185,129,0.24), transparent 62%),
-    radial-gradient(900px 520px at -12% 28%, rgba(45,212,191,0.14), transparent 58%),
-    radial-gradient(800px 520px at 45% 112%, rgba(163,230,53,0.10), transparent 60%),
+    radial-gradient(1100px 550px at 80% -10%, rgba(95,191,154,0.14), transparent 62%),
+    radial-gradient(900px 520px at -12% 28%, rgba(127,200,178,0.09), transparent 58%),
+    radial-gradient(800px 520px at 45% 112%, rgba(168,200,160,0.07), transparent 60%),
     var(--bg);
 }
 
 /* Thème « Sable » : ambre / cuivre chaud sur brun profond */
+/* Thème « Sable » adouci : bruns chauds, caramel doux, halos pastel tamisés */
 body.sable {
-  --bg: #171009; --bg-soft: #2a1d10; --card: rgba(255,255,255,0.05); --card-solid: #241809;
-  --border: rgba(255,255,255,0.10); --border-strong: rgba(255,255,255,0.20);
-  --text: #fdf3e7; --text-dim: #c9ab84;
-  --accent: #f59e0b; --accent-2: #fb923c; --accent-3: #f43f5e; --accent-ink: #1c0f02;
-  --link: #fcd34d; --input-bg: rgba(255,255,255,0.06);
-  --shadow: 0 12px 34px rgba(0,0,0,0.5);
+  --bg: #1b1613; --bg-soft: #261f1a; --card: rgba(255,255,255,0.045); --card-solid: #241d18;
+  --border: rgba(255,255,255,0.08); --border-strong: rgba(255,255,255,0.15);
+  --text: #f5ede4; --text-dim: #b3a494;
+  --accent: #d9a05f;        /* caramel doux */
+  --accent-2: #c98d6b;      /* pêche poudrée */
+  --accent-3: #e5c07b;      /* miel pastel */
+  --accent-ink: #241505;
+  --link: #e0b878; --input-bg: rgba(255,255,255,0.05);
+  --shadow: 0 12px 30px rgba(0,0,0,0.4);
   --grad: linear-gradient(135deg, var(--accent), var(--accent-2) 55%, var(--accent-3));
   background:
-    radial-gradient(1100px 550px at 80% -10%, rgba(245,158,11,0.24), transparent 62%),
-    radial-gradient(900px 520px at -12% 28%, rgba(251,146,60,0.14), transparent 58%),
-    radial-gradient(800px 520px at 45% 112%, rgba(244,63,94,0.10), transparent 60%),
+    radial-gradient(1100px 550px at 80% -10%, rgba(217,160,95,0.14), transparent 62%),
+    radial-gradient(900px 520px at -12% 28%, rgba(201,141,107,0.10), transparent 58%),
+    radial-gradient(800px 520px at 45% 112%, rgba(229,192,123,0.08), transparent 60%),
     var(--bg);
 }
 

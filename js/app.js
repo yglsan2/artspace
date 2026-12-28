@@ -301,10 +301,10 @@ document.getElementById("addPost").onclick = async () => {
 
 
 // ---------- Fontaine des vœux : lien de don ----------
-const DON_URL_DEFAUT = "https://www.tipeee.com/artspace";
+const DON_URL_DEFAUT = "https://github.com/sponsors/artspace"; // GitHub Sponsors : 0 % de commission plateforme
 function urlDeDon() {
   if (profile.donUrl) return profile.donUrl;
-  const l = (profile.liens || []).find((x) => /tipeee|ko-fi|kofi|paypal|liberapay|donate/i.test((x.label || "") + " " + (x.url || "")));
+  const l = (profile.liens || []).find((x) => /tipeee|ko-fi|kofi|buymeacoffee|buy-me-a-coffee|paypal|liberapay|donate|sponsors/i.test((x.label || "") + " " + (x.url || "")));
   return (l && l.url) || DON_URL_DEFAUT;
 }
 document.getElementById("btnDonate").onclick = () => {
