@@ -6,4 +6,5 @@ urlpatterns = [
     path("lobbies/", views.lobbies),
     path("media/", views.upload_media),
     path("media/list/", views.media_list),
+    path("support/", views.support),
 ]

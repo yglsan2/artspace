@@ -55,15 +55,38 @@
       <option value="video">🎬 Vidéo</option>
       <option value="autre">✨ Autre</option>
     </select>
-    <label class="hint" for="maxMedia">Taille max des médias P2P :</label>
-    <select id="maxMedia">
-      <option value="2">2 Mo</option>
-      <option value="5">5 Mo</option>
-      <option value="8" selected>8 Mo</option>
-      <option value="20">20 Mo</option>
+    <p class="hint" id="maxMediaHint">Taille max des médias P2P : automatique (selon ta connexion).</p>
+    <label class="hint">Liens de soutien (Tipeee, Ko-fi, PayPal.me, Liberapay, GUSO…) — visibles sur ton profil :</label>
+    <div class="row">
+      <select id="lienPreset">
+        <option value="">— plateforme —</option>
+        <option value="https://www.tipeee.com/">Tipeee</option>
+        <option value="https://ko-fi.com/">Ko-fi</option>
+        <option value="https://www.paypal.me/">PayPal.me</option>
+        <option value="https://liberapay.com/">Liberapay</option>
+        <option value="https://buymeacoffee.com/">Buy Me a Coffee</option>
+        <option value="https://donatr.ee/">donatr.ee</option>
+        <option value="https://www.guso.fr/">GUSO (spectacle occasionnel)</option>
+        <option value="https://www.cesu.urssaf.fr/">CESU (chèque emploi service)</option>
+        <option value="https://www.cheque-emploi-associatif.urssaf.fr/">Chèque emploi associatif</option>
+        <option value="">Virement bancaire (IBAN)</option>
+        <option value="">Facturation auto-entreprise</option>
+        <option value="">Autre (URL perso)</option>
+      </select>
+      <input id="lienUrl" placeholder="https://…" maxlength="120">
+      <button id="btnAddLien" style="padding:6px 10px">＋</button>
+    </div>
+    <ul id="liensList" class="peer-list"></ul>
+    <label class="hint" for="statutPro">Statut pro (façons de te rémunérer) :</label>
+    <select id="statutPro">
+      <option value="">— non précisé —</option>
+      <option value="intermittent">Intermittent du spectacle</option>
+      <option value="auto-entreprise">Auto-entrepreneur (facturation)</option>
+      <option value="association">Association (chèque emploi associatif)</option>
+      <option value="guso">GUSO (spectacle occasionnel)</option>
+      <option value="cesu">CESU accepté</option>
+      <option value="non-pro">Non professionnel (dons uniquement)</option>
     </select>
-    <label class="hint" for="lienSoutien">Lien de soutien (optionnel, ex. Liberapay) :</label>
-    <input id="lienSoutien" placeholder="https://…" maxlength="120">
     <label class="hint" for="apiUrl">URL de l'API serveur optionnelle (gros médias + recherche globale) :</label>
     <input id="apiUrl" placeholder="https://mon-serveur.example" maxlength="120">
     <button id="saveProfile">Enregistrer mon profil</button>
@@ -181,6 +204,13 @@
 <footer class="footer">
   <a href="charte.html">📜 Charte d'utilisation</a> — propos sexistes, racistes, homophobes, misogynes ou haineux strictement interdits.
   <span class="hint">Hybride : données locales + sync pair-à-pair. Aucun serveur central requis.</span>
+  <span class="hint">🆘 Support : <a id="supportMail" href="mailto:support@artspace.example">support@artspace.example</a>
+    · <button id="btnSupport" style="padding:2px 8px;font-size:0.75rem">formulaire de support</button></span>
+  <span id="supportForm" style="display:none">
+    <input id="supSubject" placeholder="Sujet" maxlength="100">
+    <textarea id="supMsg" placeholder="Décris ton problème…" maxlength="2000"></textarea>
+    <button id="supSend">Envoyer au support</button>
+  </span>
 </footer>
 
 <script src="js/webtorrent.min.js"></script>

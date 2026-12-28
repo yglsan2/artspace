@@ -7,6 +7,8 @@ class ProfileMirror(models.Model):
     domaine = models.CharField(max_length=20, default="autre")
     villages = models.JSONField(default=list)
     bio = models.CharField(max_length=200, default="")
+    liens = models.JSONField(default=list)
+    statut_pro = models.CharField(max_length=30, default="")
     pubkey = models.JSONField(default=dict)
     last_seen = models.DateTimeField(auto_now=True)
 class Media(models.Model):
@@ -21,3 +23,9 @@ class Media(models.Model):
     @property
     def url(self):
         return self.file.url
+class SupportMessage(models.Model):
+    handle = models.CharField(max_length=16, default="")
+    email_hash = models.CharField(max_length=64, null=True, blank=True)
+    subject = models.CharField(max_length=120, default="")
+    message = models.TextField(default="")
+    created = models.DateTimeField(auto_now_add=True)

@@ -41,3 +41,21 @@ def upload_media(request):
 @api_view(["GET"])
 def media_list(request):
     return Response(MediaSerializer(Media.objects.order_by("-created")[:50], many=True).data)
+
+@api_view(["POST"])
+def support(request):
+    from .models import SupportMessage
+    from django.core.mail import send_mail
+    from django.conf import settings
+    m = SupportMessage.objects.create(
+        handle=request.data.get("handle", "")[:16],
+        email_hash=request.data.get("email_hash"),
+        subject=request.data.get("subject", "")[:120],
+        message=request.data.get("message", "")[:4000],
+    )
+    dest = getattr(settings, "SUPPORT_EMAIL", "support@artspace.example")
+    try:
+        send_mail("[ArtSpace] " + m.subject, m.message + "\n\n— @" + m.handle, dest, [dest], fail_silently=True)
+    except Exception:
+        pass  # le message est conservé en base même si SMTP n'est pas configuré
+    return Response({"ok": True, "id": m.id})

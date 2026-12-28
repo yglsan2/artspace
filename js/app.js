@@ -133,9 +133,14 @@ async function loadProfile() {
   const sel = document.getElementById("villages");
   for (const o of sel.options) o.selected = profile.villages.includes(o.value);
   document.getElementById("domaine").value = profile.domaine || "photo";
-  document.getElementById("maxMedia").value = String(profile.maxMediaMB || 8);
-  document.getElementById("lienSoutien").value = profile.lienSoutien || "";
   document.getElementById("apiUrl").value = profile.apiUrl || "";
+  document.getElementById("statutPro").value = profile.statutPro || "";
+  renderLiensEditor();
+  updateMaxMediaHint();
+}
+function updateMaxMediaHint() {
+  const el = document.getElementById("maxMediaHint");
+  if (el) el.textContent = `Taille max des médias P2P : ${maxMediaMBAuto()} Mo (automatique, selon ta connexion${profile.apiUrl ? " ; au-delà, envoi au serveur" : ""}).`;
 }
 document.getElementById("saveProfile").onclick = async () => {
   profile.pseudo = document.getElementById("pseudo").value.trim() || ("artiste-" + myId);
@@ -146,8 +151,8 @@ document.getElementById("saveProfile").onclick = async () => {
   if (!profile.villages.length) profile.villages = [profile.domaine];
   if (!profile.villages.includes(profile.domaine)) profile.villages.unshift(profile.domaine);
   profile.villages = profile.villages.slice(0, 5);
-  profile.maxMediaMB = Number(document.getElementById("maxMedia").value) || 8;
-  profile.lienSoutien = document.getElementById("lienSoutien").value.trim();
+  if (!Array.isArray(profile.liens)) profile.liens = myLiens();
+  profile.statutPro = document.getElementById("statutPro").value;
   profile.apiUrl = document.getElementById("apiUrl").value.trim().replace(/\/$/, "");
   await dbSet("profile", profile);
   if (profile.apiUrl) mirrorProfileToServer(); // publie le profil public sur l'API (recherche globale)
@@ -227,7 +232,7 @@ document.getElementById("addPost").onclick = async () => {
   let dataUrl = null;
   let mediaUrl = null;
   if (file) {
-    const maxMB = profile.maxMediaMB || 8;
+    const maxMB = maxMediaMBAuto();
     if (file.size > maxMB * 1024 * 1024 && profile.apiUrl) {
       // gros média : upload vers l'API serveur optionnelle (L7), le post P2P ne contient que l'URL
       try {
@@ -666,7 +671,7 @@ function renderRanks() {
     const referent = r >= REFERENT_MIN_RANK ? " ⭐ référent·e" : "";
     const roleDef = VILLAGE_ROLES[roleOf(id)];
     const li = document.createElement("li");
-    li.innerHTML = `<span class="rank r${r}">${RANKS[r]}</span> <strong>${esc(p.pseudo || id)}</strong> — ${esc(dom)} — réputation ${s} (${parrainagesActifs(id)} parrainage(s), ${signalementsActifs(id)} signalement(s), ${Object.keys(soutiens[id] || {}).length} 💝) — ${roleDef.icon} ${roleDef.name}${referent}${sanc ? ` — ⚠️ <strong>${sanc}</strong>` : ""}${p.bio ? `<br><span class="hint">${esc(p.bio)}</span>` : ""}`;
+    li.innerHTML = `<span class="rank r${r}">${RANKS[r]}</span> <strong>${esc(p.pseudo || id)}</strong> — ${esc(dom)} — réputation ${s} (${parrainagesActifs(id)} parrainage(s), ${signalementsActifs(id)} signalement(s), ${Object.keys(soutiens[id] || {}).length} 💝) — ${roleDef.icon} ${roleDef.name}${liensBadge(p)}${statutBadge(p)}${referent}${sanc ? ` — ⚠️ <strong>${sanc}</strong>` : ""}${p.bio ? `<br><span class="hint">${esc(p.bio)}</span>` : ""}`;
     if (sanc) li.classList.add("warn-flag");
     ul.appendChild(li);
     if (id !== profile.id) {
@@ -1908,7 +1913,7 @@ async function mirrorProfileToServer() {
     await fetch(profile.apiUrl + "/api/profiles/", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ handle: profile.id, email_hash: (await dbGet("account"))?.emailHash || null, pseudo: profile.pseudo, domaine: profile.domaine, villages: myVillages(), bio: profile.bio, pubkey: session ? session.pubJwk : {} }),
+      body: JSON.stringify({ handle: profile.id, email_hash: (await dbGet("account"))?.emailHash || null, pseudo: profile.pseudo, domaine: profile.domaine, villages: myVillages(), bio: profile.bio, liens: myLiens(), statut_pro: profile.statutPro || "", pubkey: session ? session.pubJwk : {} }),
     });
   } catch (e) {}
 }
@@ -1984,4 +1989,91 @@ document.getElementById("btnImportSocial").onclick = () => document.getElementBy
 document.getElementById("importSocialFile").onchange = async (e) => {
   const f = e.target.files[0];
   if (f) { try { await importSocialFile(f); } catch (err) { logMsg("", "❌ Fichier illisible : export JSON attendu."); } e.target.value = ""; }
+};
+
+// ================= L16 — Liens de soutien multiples + support par email =================
+const SUPPORT_EMAIL = "support@artspace.example";
+
+// Taille max P2P AUTOMATIQUE (zéro friction pour l'utilisateur) :
+// - si une API serveur est configurée, les gros médias y partent de toute façon
+// - sinon selon la qualité de connexion (navigator.connection) et la mémoire de l'appareil
+function maxMediaMBAuto() {
+  if (profile.apiUrl) return 20;
+  const conn = (navigator.connection && navigator.connection.effectiveType) || "";
+  const memGB = navigator.deviceMemory || 4;
+  if (memGB <= 2) return 2;
+  if (conn === "2g" || conn === "slow-2g") return 2;
+  if (conn === "3g") return 5;
+  return 8; // 4g ou inconnu
+}
+document.getElementById("supportMail").href = "mailto:" + SUPPORT_EMAIL;
+
+// liens de soutien du profil : [{label, url}] (rétro-compat avec l'ancien lienSoutien)
+function myLiens() {
+  if (Array.isArray(profile.liens)) return profile.liens;
+  return profile.lienSoutien ? [{ label: "💝 Soutien", url: profile.lienSoutien }] : [];
+}
+function renderLiensEditor() {
+  const ul = document.getElementById("liensList");
+  if (!ul) return;
+  ul.innerHTML = "";
+  for (const [i, l] of myLiens().entries()) {
+    const li = document.createElement("li");
+    li.innerHTML = l.url
+      ? `💝 <a href="${esc(l.url)}" target="_blank" rel="noopener">${esc(l.label || l.url)}</a>`
+      : `💝 <em>${esc(l.label)}</em> <span class="hint">(coordonnées communiquées en privé)</span>`;
+    const b = document.createElement("button");
+    b.textContent = "✖"; b.className = "danger"; b.style.padding = "2px 8px"; b.style.marginLeft = "6px";
+    b.onclick = () => { profile.liens = myLiens().filter((_, j) => j !== i); dbSet("profile", profile).then(renderLiensEditor); };
+    li.appendChild(b);
+    ul.appendChild(li);
+  }
+}
+document.getElementById("btnAddLien").onclick = () => {
+  const preset = document.getElementById("lienPreset").value;
+  const url = (document.getElementById("lienUrl").value.trim() || preset).trim();
+  const label = document.getElementById("lienPreset").selectedOptions[0].textContent;
+  // les presets "Virement" / "Facturation" n'ont pas d'URL : entrée texte, pas de lien
+  const noUrl = label.includes("Virement") || label.includes("Facturation");
+  if (!noUrl && !/^https?:\/\/.+/.test(url)) { logMsg("", "URL de soutien invalide (https://… attendu)."); return; }
+  profile.liens = [...myLiens(), { label: "💝 " + label, url: noUrl ? "" : url }];
+  dbSet("profile", profile).then(renderLiensEditor);
+  document.getElementById("lienUrl").value = "";
+};
+
+// affichage public des liens de soutien dans la liste des membres
+function liensBadge(p) {
+  const ls = (p && Array.isArray(p.liens) && p.liens.length ? p.liens : (p && p.lienSoutien ? [{ label: "💝", url: p.lienSoutien }] : []));
+  if (!ls.length) return "";
+  return " " + ls.map((l) => l.url
+    ? `<a href="${esc(l.url)}" target="_blank" rel="noopener" title="${esc(l.label || "soutenir")}">💝</a>`
+    : `<span title="${esc(l.label || "soutenir")}">💝</span>`).join(" ");
+}
+function statutBadge(p) {
+  const labels = { "intermittent": "🎭 intermittent", "auto-entreprise": "🧾 auto-entreprise", "association": "🏛️ asso", "guso": "🎟️ GUSO", "cesu": "🏠 CESU", "non-pro": "🎨 non-pro" };
+  return p && p.statutPro && labels[p.statutPro] ? ` <span class="badge">${labels[p.statutPro]}</span>` : "";
+}
+
+// formulaire de support : envoi via l'API serveur si configurée, sinon mailto
+document.getElementById("btnSupport").onclick = () => {
+  const f = document.getElementById("supportForm");
+  f.style.display = f.style.display === "none" ? "block" : "none";
+};
+document.getElementById("supSend").onclick = async () => {
+  const subject = document.getElementById("supSubject").value.trim() || "(sans sujet)";
+  const message = document.getElementById("supMsg").value.trim();
+  if (!message) return;
+  const acc = await dbGet("account");
+  if (profile.apiUrl) {
+    try {
+      const r = await fetch(profile.apiUrl + "/api/support/", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ handle: profile.id, email_hash: acc ? acc.emailHash : null, subject, message }),
+      });
+      logMsg("", r.ok ? "🆘 Message envoyé au support ✓" : "🆘 Échec de l'envoi API (" + r.status + ") — essaie par email direct.");
+    } catch (e) { logMsg("", "🆘 API injoignable — écris directement à " + SUPPORT_EMAIL); }
+  } else {
+    location.href = "mailto:" + SUPPORT_EMAIL + "?subject=" + encodeURIComponent("[ArtSpace] " + subject) + "&body=" + encodeURIComponent(message + "\n\n— @" + profile.id);
+  }
+  document.getElementById("supMsg").value = "";
 };
