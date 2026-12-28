@@ -433,8 +433,11 @@ async function boot() {
   await loadVillage();
   await loadSecteurs();
   await loadEvents();
+  await loadJournal();
+  await loadAppels();
   renderRanks();
   renderVillageStats();
+  renderJournal();
   renderVillage();
   renderCandidatures();
   renderRICs();
@@ -626,7 +629,20 @@ function updateVoteHint() {
 function renderModQueue() {
   const ul = document.getElementById("modQueue");
   const flagged = Object.keys(rep).filter((id) => signalementsActifs(id) >= EXIL_N && !isExcluded(id));
-  if (!flagged.length) { ul.innerHTML = '<li class="empty">Rien en attente.</li>'; return; }
+  if (!flagged.length && !excluded.length) { ul.innerHTML = '<li class="empty">Rien en attente.</li>'; return; }
+  ul.innerHTML = "";
+  for (const id of excluded) {
+    const li = document.createElement("li");
+    li.classList.add("warn-flag");
+    let h = `🚫 <strong>@${id}</strong> — exclu.`;
+    if (id === profile.id) h += ' <button class="appelBtn" style="padding:3px 8px;font-size:0.75rem">⚖️ Faire appel</button>';
+    if (isReferent(domainOf(id)) && !(appels[id] || { pro: [] }).pro.length) h += ' <button class="reintBtn" style="padding:3px 8px;font-size:0.75rem">Réintégrer (0/2)</button>';
+    if (appels[id] && appels[id].pro.length) h += ` — appel en cours (${appels[id].pro.length}/2)`;
+    li.innerHTML = h;
+    ul.appendChild(li);
+    const bA = li.querySelector(".appelBtn"); if (bA) bA.onclick = () => faireAppel(id);
+    const bR = li.querySelector(".reintBtn"); if (bR) bR.onclick = () => voterAppel(id, true);
+  }
   ul.innerHTML = "";
   for (const id of flagged) {
     const dom = domainOf(id);
@@ -659,6 +675,7 @@ async function exilVote(targetId, pro) {
   if (d.pro.length >= 2 && !isExcluded(targetId)) {
     excluded.push(targetId);
     await saveExcluded();
+    await logJournal("exil", `@${targetId} exclu (2 référents ont validé).`);
     logMsg("", `🚫 @${targetId} exclu (2 référents ont validé). Droit de contestation : oui.`);
     const posts = (await dbGet("posts")) || [];
     renderPosts(posts);
@@ -879,6 +896,7 @@ async function grantRole(cand) {
   delete village.candidatures[cand.id];
   await saveVillage();
   broadcast({ t: "role", target: cand.from, role: cand.role, specialite: cand.specialite, domaine: cand.domaine });
+  await logJournal("rôle", `@${cand.from} élu ${VILLAGE_ROLES[cand.role].name} (${cand.specialite}).`);
   logMsg("", `🗳️ @${cand.from} est élu ${VILLAGE_ROLES[cand.role].icon} ${VILLAGE_ROLES[cand.role].name}${cand.role === "maire" ? " du domaine « " + (cand.domaine || "autre") + " »" : ""} (${cand.specialite}).`);
   renderVillage(); renderRanks(); renderCandidatures();
 }
@@ -888,6 +906,7 @@ async function revokeRole(targetId) {
   delete village.roles[targetId];
   await saveVillage();
   broadcast({ t: "role", target: targetId, role: "habitant", specialite: null });
+  await logJournal("rôle", `@${targetId} révoqué de son rôle (décision du Maire).`);
   logMsg("", `🧹 @${targetId} revient au rôle d'Habitant (décision du Maire).`);
   renderVillage(); renderRanks();
 }
@@ -1136,6 +1155,7 @@ async function revoquerMaire(targetId, ric) {
   if (village.maires[ric.domaine] === targetId) delete village.maires[ric.domaine];
   await saveVillage();
   broadcast({ t: "role", target: targetId, role: "habitant", specialite: null });
+  await logJournal("RIC", `@${targetId} révoqué du mandat de Maire du domaine « ${ric.domaine} » (motif : ${ric.motif}).`);
   logMsg("", `🚪 @${targetId} est révoqué de son mandat de Maire du domaine « ${ric.domaine} » (motif : ${ric.motif}). Droit de contestation : nouveau RIC possible après 30 jours, candidature à un nouveau mandat ouverte.`);
 }
 
@@ -1222,6 +1242,7 @@ async function creerSecteur() {
   syncProfileSecteurs();
   joinSecteurLobby(g.id);
   broadcast({ t: "secteur", groupe: g });
+  await logJournal("secteur", `Secteur « ${nom} » fondé par @${profile.id}.`);
   logMsg("", `🏰 Secteur « ${nom} » fondé ! Swarm P2P rejoint, membres : @${profile.id}.`);
   renderSecteurs();
 }
@@ -1330,6 +1351,7 @@ async function cloturerRICSecteur(g, ric) {
   const d = ricSecteurDecision(g, ric);
   if (!ric.clos && (Date.now() >= ric.endsAt || d.total >= d.n || d.pro >= d.besoin)) {
     ric.clos = true; ric.closTs = Date.now(); ric.resultat = { pro: d.pro, contre: d.contre, revoque: d.revoque };
+    if (d.revoque) await logJournal("RIC secteur", `Régent @${ric.target} révoqué du secteur « ${g.nom} » (${d.pro}/${d.n}).`);
     if (d.revoque) { g.regent = null; logMsg("", `🚪 Régent @${ric.target} révoqué du secteur « ${g.nom} » (${d.pro}/${d.n}, besoin ${d.besoin}).`); }
     else logMsg("", `✅ Régent @${ric.target} maintenu dans « ${g.nom} » (${d.pro} révoquer / ${d.contre} conserver).`);
     await saveSecteurs();
@@ -1688,3 +1710,73 @@ function renderVillageStats() {
   };
 })();
 setInterval(renderVillageStats, 15000);
+
+// ================= L12 — Transparence : journal public des décisions + appels (contestation formelle) =================
+let journal = []; // [{ ts, type, text }]
+async function loadJournal() { journal = (await dbGet("journal")) || []; }
+async function saveJournal() { await dbSet("journal", journal.slice(-200)); }
+async function logJournal(type, text) {
+  journal.push({ ts: Date.now(), type, text });
+  await saveJournal();
+  renderJournal();
+  broadcast({ t: "journal", entry: journal[journal.length - 1] });
+}
+function renderJournal() {
+  const ul = document.getElementById("journalList");
+  if (!ul) return;
+  if (!journal.length) { ul.innerHTML = '<li class="empty">Aucune décision enregistrée.</li>'; return; }
+  ul.innerHTML = "";
+  for (const e of [...journal].reverse().slice(0, 30)) {
+    const li = document.createElement("li");
+    li.textContent = `${new Date(e.ts).toLocaleString("fr-FR")} — [${e.type}] ${e.text}`;
+    ul.appendChild(li);
+  }
+}
+// Appel contre une exclusion : l'exclu convoque les référents, 2 votes "réintégrer" lèvent l'exclusion
+let appels = {}; // targetId -> { pro: [ids], ts }
+async function loadAppels() { appels = (await dbGet("appels")) || {}; }
+async function saveAppels() { await dbSet("appels", appels); }
+async function faireAppel(targetId) {
+  if (!isExcluded(targetId) || targetId !== profile.id) return;
+  appels[targetId] = appels[targetId] || { pro: [], ts: Date.now() };
+  await saveAppels();
+  broadcast({ t: "appel", target: targetId, voter: profile.id });
+  await logJournal("appel", `@${targetId} fait appel de son exclusion — vote des référents ouvert.`);
+  renderModQueue();
+}
+async function voterAppel(targetId, pro) {
+  if (!isReferent(domainOf(targetId))) return;
+  const a = appels[targetId] = appels[targetId] || { pro: [], ts: Date.now() };
+  if (pro) { if (!a.pro.includes(profile.id)) a.pro.push(profile.id); }
+  await saveAppels();
+  broadcast({ t: "appelVote", target: targetId, pro, voter: profile.id });
+  renderModQueue();
+  if (a.pro.length >= 2 && isExcluded(targetId)) {
+    excluded = excluded.filter((x) => x !== targetId);
+    await saveExcluded();
+    delete appels[targetId];
+    await saveAppels();
+    await logJournal("appel accepté", `@${targetId} est réintégré (2 référents ont voté la levée de l'exclusion).`);
+    const posts = (await dbGet("posts")) || [];
+    renderPosts(posts);
+    renderModQueue(); renderRanks();
+  }
+}
+(function extendOnMsgJournal() {
+  const prev = window.__artspaceOnMsg;
+  window.__artspaceOnMsg = (m) => {
+    if (prev) prev(m);
+    if (m.t === "journal") {
+      if (!journal.find((e) => e.ts === m.entry.ts && e.text === m.entry.text)) {
+        journal.push(m.entry); saveJournal().then(renderJournal);
+      }
+    } else if (m.t === "appel") {
+      appels[m.target] = appels[m.target] || { pro: [], ts: Date.now() };
+      saveAppels().then(renderModQueue);
+      notif("modCard");
+    } else if (m.t === "appelVote") {
+      const a = appels[m.target] = appels[m.target] || { pro: [], ts: Date.now() };
+      if (m.pro && !a.pro.includes(m.voter)) { a.pro.push(m.voter); saveAppels().then(renderModQueue); }
+    }
+  };
+})();
