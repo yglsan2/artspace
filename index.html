@@ -13,8 +13,17 @@
   <div class="moi">
     <span id="myHandle" class="handle">…</span>
     <span id="netStatus" class="badge">hors ligne</span>
+    <button id="btnLogout" class="danger" style="display:none;padding:4px 10px;font-size:0.75rem">Se déconnecter</button>
   </div>
 </header>
+
+<div id="authOverlay" style="display:none">
+  <div class="card" style="max-width:420px;margin:8vh auto">
+    <h2>🎨 ArtSpace — compte</h2>
+    <div id="authBox"></div>
+    <p class="hint">Ton identité est une paire de clés générée localement ; ta clé privée est chiffrée avec ta passphrase et ne quitte jamais ton appareil.</p>
+  </div>
+</div>
 
 <main class="grid-timeblock">
   <section class="card" id="profilCard">

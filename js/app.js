@@ -15,15 +15,62 @@ const ANNOUNCE = [
 
 const PROTO = "artspace/1";
 
-// ---- Identité locale STABLE (persistée : rangs et votes restent cohérents d'une session à l'autre) ----
+// ---- Compte utilisateur : identité cryptographique dérivée d'une passphrase ----
+// - paire de clés ECDSA P-256 générée à la création du compte ; @id = empreinte SHA-256 de la clé publique
+// - clé privée chiffrée en AES-GCM (clé dérivée de la passphrase, PBKDF2 100k itérations, sel aléatoire)
+// - les messages P2P sont signés (ECDSA) et vérifiés par les pairs via la clé publique échangée en hello
 let myId = "…";
-async function getStableId() {
-  let id = await dbGet("myId");
-  if (!id) {
-    id = (crypto.randomUUID ? crypto.randomUUID() : String(Math.random())).slice(0, 8);
-    await dbSet("myId", id);
-  }
-  return id;
+let session = null; // { id, pseudo, priv, pubJwk }
+
+const b64u = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const unb64u = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+
+async function idFromPub(pubJwk) {
+  const pub = await crypto.subtle.importKey("jwk", pubJwk, { name: "ECDSA", namedCurve: "P-256" }, true, ["verify"]);
+  const h = await crypto.subtle.digest("SHA-256", await crypto.subtle.exportKey("spki", pub));
+  return b64u(h).slice(0, 8);
+}
+async function deriveAesKey(pass, salt) {
+  const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(pass), "PBKDF2", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", salt, iterations: 100000, hash: "SHA-256" }, base, 256);
+  return crypto.subtle.importKey("raw", bits, { name: "AES-GCM" }, false, ["encrypt", "decrypt"]);
+}
+async function createAccount(pseudo, pass) {
+  const kp = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]);
+  const pubJwk = await crypto.subtle.exportKey("jwk", kp.publicKey);
+  const id = await idFromPub(pubJwk);
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const aesKey = await deriveAesKey(pass, salt);
+  const enc = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, aesKey, await crypto.subtle.exportKey("pkcs8", kp.privateKey));
+  const account = { id, pseudo, salt: b64u(salt), iv: b64u(iv), privEnc: b64u(enc), pubJwk };
+  await dbSet("account", account);
+  return { id, pseudo, priv: kp.privateKey, pubJwk };
+}
+async function unlock(pass) {
+  const account = await dbGet("account");
+  if (!account) return null;
+  try {
+    const aesKey = await deriveAesKey(pass, unb64u(account.salt));
+    const pkcs8 = await crypto.subtle.decrypt({ name: "AES-GCM", iv: unb64u(account.iv) }, aesKey, unb64u(account.privEnc));
+    const priv = await crypto.subtle.importKey("pkcs8", pkcs8, { name: "ECDSA", namedCurve: "P-256" }, false, ["sign"]);
+    return { id: account.id, pseudo: account.pseudo, priv, pubJwk: account.pubJwk };
+  } catch (e) { return null; }
+}
+async function signPayload(p) {
+  if (!session || !session.priv) return null;
+  const { sig, ...rest } = p;
+  const data = new TextEncoder().encode(JSON.stringify(rest));
+  return b64u(await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, session.priv, data));
+}
+async function verifyMsg(m) {
+  const p = peers.get(m.from);
+  if (!p || !p.pubKey || !m.sig) return true; // clé pas encore connue -> le hello l'apportera
+  try {
+    const { sig, ...rest } = m;
+    const pub = await crypto.subtle.importKey("jwk", p.pubKey, { name: "ECDSA", namedCurve: "P-256" }, false, ["verify"]);
+    return await crypto.subtle.verify({ name: "ECDSA", hash: "SHA-256" }, pub, unb64u(sig), new TextEncoder().encode(JSON.stringify(rest)));
+  } catch (e) { return false; }
 }
 
 // ---- IndexedDB minimal ----
@@ -148,17 +195,18 @@ function setNet(on) {
 }
 
 function announce() {
-  // présence : profil JSON échangé sur chaque connexion
+  // présence : profil JSON + clé publique échangés sur chaque connexion
   for (const p of peers.values()) {
-    try { p.wire.send(JSON.stringify({ proto: PROTO, from: profile.id, t: "hello", profile })); } catch (e) {}
+    try { p.wire.send(JSON.stringify({ proto: PROTO, from: profile.id, t: "hello", profile, pubKey: session ? session.pubJwk : null })); } catch (e) {}
   }
 }
 
 const seenMsgs = new Set(); // dédoublonnage des messages relayés (anti-boucle)
-function broadcast(obj) {
-  const id = crypto.randomUUID();
-  seenMsgs.add(id);
-  const msg = JSON.stringify({ proto: PROTO, from: profile.id, id, ttl: 3, ...obj });
+async function broadcast(obj) {
+  const payload = { proto: PROTO, from: profile.id, id: crypto.randomUUID(), ttl: 3, ...obj };
+  payload.sig = await signPayload(payload);
+  seenMsgs.add(payload.id);
+  const msg = JSON.stringify(payload);
   for (const p of peers.values()) {
     try { p.wire.send(msg); } catch (e) {}
   }
@@ -187,7 +235,7 @@ async function noteInteraction(id) {
 }
 
 function onWire(wire) {
-  wire.on("data", (raw) => {
+  wire.on("data", async (raw) => {
     let m; try { m = JSON.parse(raw.toString()); } catch (e) { return; }
     if (!m || m.proto !== PROTO || m.from === profile.id) return;
     if (m.id) { // dédoublonnage : un message relayé n'est traité qu'une fois
@@ -195,10 +243,16 @@ function onWire(wire) {
       seenMsgs.add(m.id);
       if (seenMsgs.size > 1000) seenMsgs.delete(seenMsgs.values().next().value);
     }
+    if (!(await verifyMsg(m))) return; // signature invalide -> message rejeté
     if (m.t === "hello") {
-      peers.set(m.from, { wire, profile: m.profile });
+      // vérification d'identité : @id doit être l'empreinte de la clé publique annoncée
+      if (m.pubKey) {
+        const claimed = await idFromPub(m.pubKey).catch(() => null);
+        if (claimed !== m.from) return;
+      }
+      peers.set(m.from, { wire, profile: m.profile, pubKey: m.pubKey || null });
       if (typeof wire.send === "function") {
-        try { wire.send(JSON.stringify({ proto: PROTO, from: profile.id, t: "hello", profile })); } catch (e) {}
+        try { wire.send(JSON.stringify({ proto: PROTO, from: profile.id, t: "hello", profile, pubKey: session ? session.pubJwk : null })); } catch (e) {}
       }
       noteInteraction(m.from);
       renderPeers();
@@ -227,7 +281,7 @@ function onWire(wire) {
   });
   // salut initial
   if (typeof wire.send === "function") {
-    try { wire.send(JSON.stringify({ proto: PROTO, from: profile.id, t: "hello", profile })); } catch (e) {}
+    try { wire.send(JSON.stringify({ proto: PROTO, from: profile.id, t: "hello", profile, pubKey: session ? session.pubJwk : null })); } catch (e) {}
   }
 }
 
@@ -267,22 +321,73 @@ function logMsg(from, text, mine = true) {
   ul.scrollTop = ul.scrollHeight;
 }
 
-document.getElementById("sendMsg").onclick = () => {
+document.getElementById("sendMsg").onclick = async () => {
   const dest = document.getElementById("destSelect").value;
   const text = document.getElementById("msgInput").value.trim();
   if (!dest || !text) return;
   const p = peers.get(dest);
-  if (p) { try { p.wire.send(JSON.stringify({ proto: PROTO, from: profile.id, t: "msg", text })); } catch (e) {} }
+  if (p) {
+    const payload = { proto: PROTO, from: profile.id, id: crypto.randomUUID(), ttl: 0, t: "msg", text };
+    payload.sig = await signPayload(payload);
+    try { p.wire.send(JSON.stringify(payload)); } catch (e) {}
+  }
   logMsg("", text, true);
   document.getElementById("msgInput").value = "";
 };
 
 function esc(s) { return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
 
-// ---- Démarrage ----
-async function start() {
-  myId = await getStableId();
+// ---- Démarrage : écran de compte, puis boot de l'app ----
+async function showAuth() {
+  const overlay = document.getElementById("authOverlay");
+  const box = document.getElementById("authBox");
+  overlay.style.display = "flex";
+  const account = await dbGet("account");
+  if (!account) {
+    box.innerHTML = `
+      <p class="hint">Première visite : crée ton compte d'artiste.</p>
+      <input id="authPseudo" placeholder="Pseudo d'artiste" maxlength="30">
+      <input id="authPass" type="password" placeholder="Passphrase (min. 8 caractères)">
+      <input id="authPass2" type="password" placeholder="Confirmer la passphrase">
+      <button id="authBtn">Créer mon compte</button>
+      <p class="hint" id="authMsg"></p>`;
+    document.getElementById("authBtn").onclick = async () => {
+      const pseudo = document.getElementById("authPseudo").value.trim();
+      const pass = document.getElementById("authPass").value;
+      const pass2 = document.getElementById("authPass2").value;
+      const msg = document.getElementById("authMsg");
+      if (!pseudo || pass.length < 8) { msg.textContent = "Pseudo requis et passphrase de 8 caractères minimum."; return; }
+      if (pass !== pass2) { msg.textContent = "Les passphrases ne correspondent pas."; return; }
+      session = await createAccount(pseudo, pass);
+      await dbSet("profile", { id: session.id, pseudo, bio: "", domaine: "photo", villages: ["photo"], createdAt: Date.now(), presenceMs: 0 });
+      msg.textContent = "Compte créé ✓";
+      overlay.style.display = "none";
+      boot();
+    };
+  } else {
+    box.innerHTML = `
+      <p class="hint">Compte <strong>${esc(account.pseudo)}</strong> (@${esc(account.id)}) — entre ta passphrase pour déverrouiller.</p>
+      <input id="authPass" type="password" placeholder="Passphrase">
+      <button id="authBtn">Se connecter</button>
+      <p class="hint" id="authMsg"></p>`;
+    document.getElementById("authBtn").onclick = async () => {
+      const pass = document.getElementById("authPass").value;
+      const s = await unlock(pass);
+      const msg = document.getElementById("authMsg");
+      if (!s) { msg.textContent = "❌ passphrase incorrecte."; return; }
+      session = s;
+      overlay.style.display = "none";
+      boot();
+    };
+  }
+}
+
+document.getElementById("btnLogout").onclick = () => location.reload();
+
+async function boot() {
+  myId = session.id;
   document.getElementById("myHandle").textContent = "@" + myId;
+  document.getElementById("btnLogout").style.display = "inline-block";
   await loadProfile();
   await loadPosts();
   await loadInteractions();
@@ -330,7 +435,7 @@ async function joinVillageLobbies() {
     villageTorrents.set(dom, t);
   });
 }
-start();
+showAuth();
 
 // ================= L5 — Communauté & modération : « LA TRAVERSÉE » =================
 // Système original de confiance, pensé pour un réseau d'artistes :
