@@ -55,7 +55,17 @@
       <option value="video">🎬 Vidéo</option>
       <option value="autre">✨ Autre</option>
     </select>
+    <label class="hint" for="maxMedia">Taille max des médias P2P :</label>
+    <select id="maxMedia">
+      <option value="2">2 Mo</option>
+      <option value="5">5 Mo</option>
+      <option value="8" selected>8 Mo</option>
+      <option value="20">20 Mo</option>
+    </select>
+    <label class="hint" for="lienSoutien">Lien de soutien (optionnel, ex. Liberapay) :</label>
+    <input id="lienSoutien" placeholder="https://…" maxlength="120">
     <button id="saveProfile">Enregistrer mon profil</button>
+    <button id="btnExport" style="background:#2e3542;color:#e8eaf0">📦 Exporter toutes mes données (JSON)</button>
     <p class="hint">Stocké localement (IndexedDB) — rien n'est envoyé sur un serveur.</p>
   </section>
 
@@ -83,6 +93,7 @@
       <select id="voteTarget"></select>
       <button id="voteUp">🤝 Parrainer</button>
       <button id="voteDown" class="danger">🚩 Signaler</button>
+      <button id="voteSoutien">💝 Soutenir</button>
     </div>
     <p class="hint" id="voteHint"></p>
     <p class="hint">Sanctions graduées à effet réel : <strong>sourdine</strong> (3 signalements) → <strong>quarantaine</strong> (6) → <strong>exil</strong> (12), prononcé uniquement par les référents (palier ≥ étoile, 2 validations requises). Droit de contestation : oui.</p>

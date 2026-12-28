@@ -117,6 +117,8 @@ async function loadProfile() {
   const sel = document.getElementById("villages");
   for (const o of sel.options) o.selected = profile.villages.includes(o.value);
   document.getElementById("domaine").value = profile.domaine || "photo";
+  document.getElementById("maxMedia").value = String(profile.maxMediaMB || 8);
+  document.getElementById("lienSoutien").value = profile.lienSoutien || "";
 }
 document.getElementById("saveProfile").onclick = async () => {
   profile.pseudo = document.getElementById("pseudo").value.trim() || ("artiste-" + myId);
@@ -127,6 +129,8 @@ document.getElementById("saveProfile").onclick = async () => {
   if (!profile.villages.length) profile.villages = [profile.domaine];
   if (!profile.villages.includes(profile.domaine)) profile.villages.unshift(profile.domaine);
   profile.villages = profile.villages.slice(0, 5);
+  profile.maxMediaMB = Number(document.getElementById("maxMedia").value) || 8;
+  profile.lienSoutien = document.getElementById("lienSoutien").value.trim();
   await dbSet("profile", profile);
   announce(); // re-publie la présence avec le nouveau profil
   joinVillageLobbies(); // rejoint les swarms des villages choisis
@@ -202,7 +206,8 @@ document.getElementById("addPost").onclick = async () => {
   const file = document.getElementById("postFile").files[0];
   let dataUrl = null;
   if (file) {
-    if (file.size > 8 * 1024 * 1024) { logMsg("", "Fichier > 8 Mo : non embarqué en P2P (stocké en local seulement)."); }
+    const maxMB = profile.maxMediaMB || 8;
+    if (file.size > maxMB * 1024 * 1024) { logMsg("", `Fichier > ${maxMB} Mo : non embarqué en P2P (stocké en local seulement).`); }
     else dataUrl = await new Promise((res) => { const r = new FileReader(); r.onload = () => res(r.result); r.readAsDataURL(file); });
   }
   const posts = (await dbGet("posts")) || [];
@@ -221,7 +226,9 @@ let client = null;
 
 function setNet(on) {
   const b = document.getElementById("netStatus");
-  b.textContent = on ? "connecté au réseau P2P" : "hors ligne";
+  const v = villageTorrents ? villageTorrents.size : 0;
+  const s = secteurTorrents ? secteurTorrents.size : 0;
+  b.textContent = on ? `connecté · ${v} village(s) · ${s} secteur(s)` : "hors ligne";
   b.classList.toggle("on", on);
 }
 
@@ -239,6 +246,7 @@ async function broadcast(obj) {
   payload.sig = await signPayload(payload);
   seenMsgs.add(payload.id);
   const msg = JSON.stringify(payload);
+  if (!peers.size) { await outboxPush(payload); return; } // hors-ligne : file d'attente, renvoyée à la prochaine connexion
   for (const p of peers.values()) {
     try { p.wire.send(msg); } catch (e) {}
   }
@@ -287,6 +295,7 @@ function onWire(wire) {
       if (typeof wire.send === "function") {
         try { wire.send(JSON.stringify({ proto: PROTO, from: profile.id, t: "hello", profile, pubKey: session ? session.pubJwk : null })); } catch (e) {}
       }
+      outboxFlush(wire); // renvoyer les messages mis en file d'attente hors-ligne
       noteInteraction(m.from);
       renderPeers();
       renderRanks();
@@ -435,6 +444,7 @@ async function boot() {
   await loadEvents();
   await loadJournal();
   await loadAppels();
+  await loadSoutiens();
   renderRanks();
   renderVillageStats();
   renderJournal();
@@ -603,7 +613,7 @@ function renderRanks() {
     const referent = r >= REFERENT_MIN_RANK ? " ⭐ référent·e" : "";
     const roleDef = VILLAGE_ROLES[roleOf(id)];
     const li = document.createElement("li");
-    li.innerHTML = `<span class="rank r${r}">${RANKS[r]}</span> <strong>${esc(p.pseudo || id)}</strong> — ${esc(dom)} — réputation ${s} (${parrainagesActifs(id)} parrainage(s), ${signalementsActifs(id)} signalement(s)) — ${roleDef.icon} ${roleDef.name}${referent}${sanc ? ` — ⚠️ <strong>${sanc}</strong>` : ""}${p.bio ? `<br><span class="hint">${esc(p.bio)}</span>` : ""}`;
+    li.innerHTML = `<span class="rank r${r}">${RANKS[r]}</span> <strong>${esc(p.pseudo || id)}</strong> — ${esc(dom)} — réputation ${s} (${parrainagesActifs(id)} parrainage(s), ${signalementsActifs(id)} signalement(s), ${Object.keys(soutiens[id] || {}).length} 💝) — ${roleDef.icon} ${roleDef.name}${referent}${sanc ? ` — ⚠️ <strong>${sanc}</strong>` : ""}${p.bio ? `<br><span class="hint">${esc(p.bio)}</span>` : ""}`;
     if (sanc) li.classList.add("warn-flag");
     ul.appendChild(li);
     if (id !== profile.id) {
@@ -696,6 +706,7 @@ async function vote(delta) {
 }
 document.getElementById("voteUp").onclick = () => vote(1);
 document.getElementById("voteDown").onclick = () => vote(-1);
+document.getElementById("voteSoutien").onclick = () => soutenir(document.getElementById("voteTarget").value);
 document.getElementById("voteTarget").onchange = updateVoteHint;
 
 // réception des messages des pairs (réplication P2P des parrainages/signalements et décisions d'exil)
@@ -1777,6 +1788,62 @@ async function voterAppel(targetId, pro) {
     } else if (m.t === "appelVote") {
       const a = appels[m.target] = appels[m.target] || { pro: [], ts: Date.now() };
       if (m.pro && !a.pro.includes(m.voter)) { a.pro.push(m.voter); saveAppels().then(renderModQueue); }
+    }
+  };
+})();
+
+// ================= L13 — Technique : export des données, file d'attente hors-ligne, soutien =================
+// Export complet des données (promis par la charte)
+document.getElementById("btnExport").onclick = async () => {
+  const keys = ["account", "profile", "posts", "rep", "interactions", "excluded", "exilDecisions", "village", "secteurs", "events", "journal", "appels", "reactions", "comments", "soutiens", "outbox"];
+  const data = {};
+  for (const k of keys) data[k] = await dbGet(k);
+  const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "artspace-export-" + new Date().toISOString().slice(0, 10) + ".json";
+  a.click();
+  URL.revokeObjectURL(a.href);
+  logMsg("", "📦 Export généré (" + Object.keys(data).length + " tables).");
+};
+
+// File d'attente hors-ligne : si aucun pair n'est connecté, le message est stocké et renvoyé à la prochaine connexion
+async function outboxPush(payload) {
+  const q = (await dbGet("outbox")) || [];
+  q.push(payload);
+  await dbSet("outbox", q.slice(-50));
+}
+async function outboxFlush(wire) {
+  const q = (await dbGet("outbox")) || [];
+  if (!q.length) return;
+  await dbSet("outbox", []);
+  for (const payload of q) {
+    try { wire.send(JSON.stringify(payload)); } catch (e) {}
+  }
+}
+
+// Soutien entre artistes (optionnel, sans pub) : un soutien signé par membre, répliqué P2P
+let soutiens = {}; // targetId -> { from: ts }
+async function loadSoutiens() { soutiens = (await dbGet("soutiens")) || {}; }
+async function saveSoutiens() { await dbSet("soutiens", soutiens); }
+async function soutenir(targetId) {
+  if (!canVote(targetId)) { logMsg("", "Soutien indisponible : interagis d'abord avec ce membre."); return; }
+  const s = soutiens[targetId] = soutiens[targetId] || {};
+  if (s[profile.id]) return;
+  s[profile.id] = Date.now();
+  await saveSoutiens();
+  broadcast({ t: "soutien", target: targetId, from: profile.id, ts: Date.now() });
+  await logJournal("soutien", `@${profile.id} soutient @${targetId}.`);
+  renderRanks();
+  logMsg("", `💝 Tu soutiens @${targetId}.`);
+}
+(function extendOnMsgSoutien() {
+  const prev = window.__artspaceOnMsg;
+  window.__artspaceOnMsg = (m) => {
+    if (prev) prev(m);
+    if (m.t === "soutien") {
+      const s = soutiens[m.target] = soutiens[m.target] || {};
+      if (!s[m.from]) { s[m.from] = m.ts || Date.now(); saveSoutiens().then(renderRanks); }
     }
   };
 })();
