@@ -64,6 +64,8 @@
     </select>
     <label class="hint" for="lienSoutien">Lien de soutien (optionnel, ex. Liberapay) :</label>
     <input id="lienSoutien" placeholder="https://…" maxlength="120">
+    <label class="hint" for="apiUrl">URL de l'API serveur optionnelle (gros médias + recherche globale) :</label>
+    <input id="apiUrl" placeholder="https://mon-serveur.example" maxlength="120">
     <button id="saveProfile">Enregistrer mon profil</button>
     <button id="btnExport" style="background:#2e3542;color:#e8eaf0">📦 Exporter toutes mes données (JSON)</button>
     <p class="hint">Stocké localement (IndexedDB) — rien n'est envoyé sur un serveur.</p>
@@ -73,6 +75,7 @@
     <h2>Pairs connectés <span id="peerCount" class="badge">0</span></h2>
     <p class="hint">Réseau maillé : lobby global + un swarm par domaine artistique ; les messages (votes, RIC, créations) sont relayés de pair en pair (TTL 3).</p>
     <ul id="peerList" class="peer-list"><li class="empty">Aucun pair pour l'instant — ouvre un autre onglet/appareil.</li></ul>
+    <ul id="searchResults" class="peer-list"></ul>
   </section>
 
   <section class="card" id="chatCard">

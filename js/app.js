@@ -119,6 +119,7 @@ async function loadProfile() {
   document.getElementById("domaine").value = profile.domaine || "photo";
   document.getElementById("maxMedia").value = String(profile.maxMediaMB || 8);
   document.getElementById("lienSoutien").value = profile.lienSoutien || "";
+  document.getElementById("apiUrl").value = profile.apiUrl || "";
 }
 document.getElementById("saveProfile").onclick = async () => {
   profile.pseudo = document.getElementById("pseudo").value.trim() || ("artiste-" + myId);
@@ -131,7 +132,9 @@ document.getElementById("saveProfile").onclick = async () => {
   profile.villages = profile.villages.slice(0, 5);
   profile.maxMediaMB = Number(document.getElementById("maxMedia").value) || 8;
   profile.lienSoutien = document.getElementById("lienSoutien").value.trim();
+  profile.apiUrl = document.getElementById("apiUrl").value.trim().replace(/\/$/, "");
   await dbSet("profile", profile);
+  if (profile.apiUrl) mirrorProfileToServer(); // publie le profil public sur l'API (recherche globale)
   announce(); // re-publie la présence avec le nouveau profil
   joinVillageLobbies(); // rejoint les swarms des villages choisis
   logMsg("", "Profil enregistré localement ✓ — villages : " + profile.villages.join(", ") + " (principal : " + profile.domaine + ")");
@@ -157,9 +160,10 @@ function renderPosts(posts) {
     }
     const sanc = sanctionOf(p.author);
     li.innerHTML = `<strong>${esc(p.title)}</strong> <span class="badge">${esc(p.type)}</span> <span class="hint">par @${esc(p.author)}${p.remote ? " (pair)" : ""}</span>${sanc ? ` <span class="warn-flag badge">⚠️ ${sanc}</span>` : ""}<br>${esc(p.desc)}`;
-    if (p.dataUrl) {
+    const mediaSrc = p.dataUrl || p.mediaUrl;
+    if (mediaSrc) {
       const tag = p.type === "video" ? "video" : p.type === "musique" ? "audio" : "img";
-      const media = `<${tag} class="media" controls src="${p.dataUrl}"></${tag}>`;
+      const media = `<${tag} class="media" controls src="${mediaSrc}"></${tag}>`;
       // quarantaine/sourdine : le média n'est affiché qu'au clic (lecture seule / validation)
       li.innerHTML += (sanc === "quarantaine" || sanc === "sourdine")
         ? `<details><summary>🚩 contenu en ${sanc} — afficher</summary>${media}</details>`
@@ -205,13 +209,29 @@ document.getElementById("addPost").onclick = async () => {
   const desc = document.getElementById("postDesc").value.trim();
   const file = document.getElementById("postFile").files[0];
   let dataUrl = null;
+  let mediaUrl = null;
   if (file) {
     const maxMB = profile.maxMediaMB || 8;
-    if (file.size > maxMB * 1024 * 1024) { logMsg("", `Fichier > ${maxMB} Mo : non embarqué en P2P (stocké en local seulement).`); }
-    else dataUrl = await new Promise((res) => { const r = new FileReader(); r.onload = () => res(r.result); r.readAsDataURL(file); });
+    if (file.size > maxMB * 1024 * 1024 && profile.apiUrl) {
+      // gros média : upload vers l'API serveur optionnelle (L7), le post P2P ne contient que l'URL
+      try {
+        const fd = new FormData();
+        fd.append("file", file);
+        fd.append("handle", profile.id);
+        fd.append("kind", type);
+        fd.append("title", title);
+        const r = await fetch(profile.apiUrl.replace(/\/$/, "") + "/api/media/", { method: "POST", body: fd });
+        if (r.ok) { const j = await r.json(); mediaUrl = profile.apiUrl.replace(/\/$/, "") + j.url; logMsg("", `📦 Gros média envoyé au serveur (${j.size} o, sha256 ${j.sha256.slice(0, 8)}…).`); }
+        else logMsg("", "Upload serveur échoué (" + r.status + ") — média non embarqué.");
+      } catch (e) { logMsg("", "API injoignable : média non embarqué (stocké en local seulement)."); }
+    } else if (file.size > maxMB * 1024 * 1024) {
+      logMsg("", `Fichier > ${maxMB} Mo : non embarqué en P2P (défini une URL d'API serveur pour les gros médias).`);
+    } else {
+      dataUrl = await new Promise((res) => { const r = new FileReader(); r.onload = () => res(r.result); r.readAsDataURL(file); });
+    }
   }
   const posts = (await dbGet("posts")) || [];
-  const post = { id: crypto.randomUUID(), author: profile.id, authorPseudo: profile.pseudo, title, type, desc, dataUrl, ts: Date.now() };
+  const post = { id: crypto.randomUUID(), author: profile.id, authorPseudo: profile.pseudo, title, type, desc, dataUrl, mediaUrl, ts: Date.now() };
   posts.push(post);
   await savePosts(posts);
   renderPosts(posts);
@@ -455,6 +475,7 @@ async function boot() {
   syncProfileSecteurs();
   for (const g of mesSecteurs()) joinSecteurLobby(g.id);
   applyTheme();
+  if (profile.apiUrl) mirrorProfileToServer();
   if (!profile.onboarded) showOnboarding();
   if (!profile.pseudo) profile.pseudo = "artiste-" + myId;
 
@@ -1847,3 +1868,38 @@ async function soutenir(targetId) {
     }
   };
 })();
+
+// ================= L14 — Client de l'API serveur optionnelle (gros médias + recherche globale) =================
+async function mirrorProfileToServer() {
+  if (!profile.apiUrl) return;
+  try {
+    await fetch(profile.apiUrl + "/api/profiles/", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ handle: profile.id, pseudo: profile.pseudo, domaine: profile.domaine, villages: myVillages(), bio: profile.bio, pubkey: session ? session.pubJwk : {} }),
+    });
+  } catch (e) {}
+}
+// recherche globale : résultats du serveur (si API configurée) + filtre local
+document.getElementById("searchInput").addEventListener("input", async (e) => {
+  const q = e.target.value.trim();
+  const ul = document.getElementById("searchResults");
+  if (!q || !profile.apiUrl) { if (ul) ul.innerHTML = ""; return; }
+  try {
+    const r = await fetch(profile.apiUrl + "/api/search/?q=" + encodeURIComponent(q));
+    if (!r.ok) return;
+    const j = await r.json();
+    ul.innerHTML = "";
+    for (const p of j.profiles) {
+      const li = document.createElement("li");
+      li.textContent = `🌐 @${p.handle} ${p.pseudo} (${p.domaine}) — ${p.bio || ""}`;
+      ul.appendChild(li);
+    }
+    for (const m of j.media) {
+      const li = document.createElement("li");
+      li.textContent = `🌐 📦 ${m.title} (${m.kind}, par @${m.uploader_handle || "?"}) — ${profile.apiUrl}${m.url}`;
+      ul.appendChild(li);
+    }
+    if (!j.profiles.length && !j.media.length) ul.innerHTML = '<li class="empty">Aucun résultat serveur.</li>';
+  } catch (e) {}
+});

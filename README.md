@@ -31,3 +31,21 @@ Stack : HTML/CSS/JS vanilla + IndexedDB + WebTorrent (WebRTC), zéro build.
 Serveur Django/DRF prévu en couche optionnelle (recherche globale, médias lourds) avec la même API.
 
 Code réutilisé sous licence libre : WebTorrent (MIT).
+
+## Couche serveur optionnelle (L7) — gros médias & recherche globale
+
+Le cœur d'ArtSpace est 100 % P2P (aucun serveur requis). Si tu veux héberger les **gros médias** (> 8 Mo) et une **recherche globale** inter-swarms, un petit serveur Django/DRF est fourni dans `server/` :
+
+```bash
+cd server
+pip install -r requirements.txt
+python manage.py migrate
+python manage.py runserver  # ou gunicorn en production, derrière nginx
+```
+
+API : `POST /api/profiles/` (miroir de profil public), `POST /api/media/` (upload, sha256), `GET /api/media/list/`, `GET /api/search/?q=`, `GET /api/lobbies/`.
+Côté client : renseigne l'« URL de l'API serveur » dans ton profil — les médias trop gros y sont uploadés automatiquement et la recherche affiche aussi les résultats du serveur.
+
+## Mise en ligne (GitHub Pages)
+
+Le front est statique : active **Settings → Pages → Deploy from a branch → main / (root)** sur le dépôt, puis ouvre `https://yglsan2.github.io/artspace/`.
